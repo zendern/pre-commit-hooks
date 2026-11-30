@@ -15,7 +15,7 @@ vars:
   # svu picks the next release version from the Conventional Commits since the
   # last tag (next-version below).
   # renovate: datasource=go depName=github.com/caarlos0/svu/v3
-  SVU_VERSION: v3.4.1
+  SVU_VERSION: v3.4.4
   # renovate: datasource=github-releases depName=golangci/golangci-lint
   GOLANGCI_LINT_VERSION: v2.14.0
   # renovate: datasource=github-releases depName=golang/vuln
