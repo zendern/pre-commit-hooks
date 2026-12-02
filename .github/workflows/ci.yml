@@ -12,7 +12,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Push to main only. A PR already ran every check on its head; when main now
+  # holds exactly that tree (and the tools cache is current) there is nothing
+  # left to test, so checks skips. run-checks is also true for a direct push, a
+  # merge that changed a cache input (go.sum, go.mod, Taskfile.yml, prek
+  # config) or when main has no gha-shared- caches, which re-saves them.
+  # `tested` only counts a green workflow-summary on the PR head, so the gate
+  # below keeps that name.
+  tree-check:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read # the PR head's workflow-summary check run
+      actions: read # lists main's caches
+      pull-requests: read # finds the PR whose merge commit this is (commits/{sha}/pulls)
+    outputs:
+      tested: ${{ steps.tree.outputs.tested }}
+      run-checks: ${{ steps.tree.outputs.run-checks }}
+    steps:
+      - id: tree
+        uses: zendern/gha-shared/tree-check@v3.0.0
+        with:
+          merge-sha: ${{ github.sha }}
+          before-sha: ${{ github.event.before }}
+
   checks:
+    needs: tree-check
+    # Pull requests always run (drafts included, as before). On a push to main,
+    # run unless tree-check says the merge was already tested. !cancelled() is
+    # load-bearing: tree-check is skipped on pull requests, and without a
+    # status function that would skip this job too. A failed tree-check leaves
+    # run-checks empty, so this skips and workflow-summary fails on
+    # tree-check's own result.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tree-check.outputs.run-checks == 'true') }}
     runs-on: ubuntu-24.04-arm
     # A cold ./bin cache builds every Go tool from source; warm runs take a
     # couple of minutes.
@@ -35,10 +69,12 @@ jobs:
       # Restoring ./bin lets Task's status check in go-install see the right
       # module version and Go toolchain and skip the build. A bumped pin in
       # Taskfile.yml, go.mod or the Go version changes the key and rebuilds.
+      # The gha-shared- prefix is what tree-check looks for on main to know the
+      # cache exists; without it every push to main would run the checks.
       - uses: actions/cache@v5.1.0
         with:
           path: bin
-          key: tools-${{ runner.os }}-${{ runner.arch }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.mod', 'Taskfile.yml') }}
+          key: gha-shared-tools-${{ runner.os }}-${{ runner.arch }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.mod', 'Taskfile.yml') }}
       # Same prek as `task setup` installs locally.
       - name: Read the prek version pinned in Taskfile.yml
         id: prek
@@ -63,16 +99,20 @@ jobs:
         run: prek run --hook-stage manual gh-actions-lock-verify --all-files
 
   # Single required check (the shared default-branch ruleset requires a passing
-  # workflow-summary).
+  # workflow-summary). checks may skip only when tree-check said run-checks is
+  # false, i.e. the merge was already tested; otherwise a skipped check is a
+  # failure. tree-check itself is skipped on pull requests. This job is also the
+  # check tree-check reads on the PR head, so it keeps this name.
   workflow-summary:
     if: ${{ always() }}
-    needs: [checks]
+    needs: [tree-check, checks]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions: {}
     steps:
       - uses: re-actors/alls-green@v1.3.0
         with:
+          allowed-skips: ${{ needs.tree-check.outputs.run-checks == 'false' && 'checks' || 'tree-check' }}
           jobs: ${{ toJSON(needs) }}
 
   # Releases from main when the Conventional Commits since the last tag call for
@@ -80,8 +120,12 @@ jobs:
   # BREAKING CHANGE) a major. Anything else (docs, ci, chore, ...) releases
   # nothing. Notes are generated from the merged PR titles.
   release:
-    if: ${{ github.event_name == 'push' }}
-    needs: [checks]
+    # Gated on workflow-summary, not on checks: checks is skipped when the merge
+    # was already tested, and a skipped dependency would skip this job too. The
+    # explicit result check is load-bearing for the same reason: without a
+    # status function the `if` defaults to success().
+    if: ${{ !cancelled() && needs.workflow-summary.result == 'success' && github.event_name == 'push' }}
+    needs: [workflow-summary]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:

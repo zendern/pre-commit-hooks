@@ -465,7 +465,12 @@ hooks on its workflows (including the lockfile check), the manifest check, tests
 (`.testcoverage.yml`), `go mod tidy`, govulncheck, and go-licenses. Commit
 messages are checked against Conventional Commits. Pushes run
 [`verify-commits`](#verify-commits) from the checkout, so an unsigned commit
-can't be pushed. CI runs the commit hooks on every file. Mutation testing (gremlins, 95% efficacy and mutant coverage in
+can't be pushed. CI runs the commit hooks on every file. A push to `main` skips
+that run when the merge is exactly a PR head whose `workflow-summary` check
+passed (`tree-check`), unless the merge changed a cache input (`go.mod`,
+`go.sum`, `Taskfile.yml`, the prek config) or `main` has no tools cache. The
+release job still runs, since it waits on `workflow-summary`, not on the
+checks. Mutation testing (gremlins, 95% efficacy and mutant coverage in
 `.gremlins.yaml`) is too slow for a hook: the `mutation` workflow runs it on
 the packages a PR changes, and on the whole module weekly. A tagless
 `switch { case cond: }` fails lint (`tools/lint/rules.go`), because gremlins
