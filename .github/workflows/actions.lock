@@ -9,6 +9,7 @@ workflows:
         - 'actions/setup-go@v7.0.0'
         - 'j178/prek-action@v3.0.2'
         - 're-actors/alls-green@v1.3.0'
+        - 'zendern/gha-shared@v3.0.0'
     '.github/workflows/mutation.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.0.0'
@@ -38,3 +39,8 @@ dependencies:
         commit: 'sha1-b5b5b37504aa4183270bd3d855c52a67f212be35'
         owner_id: 46427759
         repo_id: 434447646
+    'zendern/gha-shared@v3.0.0':
+        ref: 'v3.0.0'
+        commit: 'sha1-7836f05ae80fd911576e7670a1fcc96ffdb140fb'
+        owner_id: 1099906
+        repo_id: 1426254040
