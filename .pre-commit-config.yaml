@@ -39,7 +39,7 @@ repos:
   # uses them. They are only manifest entries (no code here), which the
   # validate-manifest hook checks; Renovate bumps the rev after each release.
   - repo: https://github.com/zendern/pre-commit-hooks
-    rev: 6956f01ebfdb749bca346a29cb054a2ab43fdf33 # frozen: v1.4.0
+    rev: dd049b30b2e71a1352d291d7f6aa794c6f048bd8 # frozen: v1.4.1
     hooks:
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify
