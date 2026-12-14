@@ -82,8 +82,7 @@ jobs:
           echo "version=$(sed -n 's/^  PREK_VERSION: *//p' Taskfile.yml)" >> "$GITHUB_OUTPUT"
       # Every hook in .pre-commit-config.yaml, exactly as it runs locally: file
       # hygiene, zizmor, golangci-lint, this repo's own hooks on its workflows,
-      # the manifest check, tests with the coverage gate, go mod tidy,
-      # govulncheck, and go-licenses. The token turns on zizmor's online audits.
+      # the manifest check, go mod tidy, govulncheck, and go-licenses. The token turns on zizmor's online audits.
       - name: Run prek hooks
         uses: j178/prek-action@v3.0.2
         env:
@@ -98,21 +97,53 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: prek run --hook-stage manual gh-actions-lock-verify --all-files
 
+  # Tests with the coverage gate, in parallel with checks (no `needs` on it), as
+  # in zendern/go-lang-project-template. Locally they are a pre-push hook, which
+  # the prek run above (pre-commit stage only) skips, so they run here, and a
+  # lint failure does not hide a test failure.
+  go-test:
+    needs: tree-check
+    # Same condition as checks.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tree-check.outputs.run-checks == 'true') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.0.0
+        id: setup-go
+        with:
+          go-version-file: go.mod
+      - name: Install Task (version pinned in Taskfile.yml)
+        run: |
+          version="$(sed -n 's/^  TASK_VERSION: *//p' Taskfile.yml)"
+          go install "github.com/go-task/task/v3/cmd/task@v${version}"
+      # Same ./bin cache and key as checks; whichever job finishes first saves it.
+      - uses: actions/cache@v5.1.0
+        with:
+          path: bin
+          key: gha-shared-tools-${{ runner.os }}-${{ runner.arch }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.mod', 'Taskfile.yml') }}
+      - name: go test with coverage thresholds
+        run: task cover
+
   # Single required check (the shared default-branch ruleset requires a passing
-  # workflow-summary). checks may skip only when tree-check said run-checks is
-  # false, i.e. the merge was already tested; otherwise a skipped check is a
+  # workflow-summary). checks and go-test may skip only when tree-check said
+  # run-checks is false, i.e. the merge was already tested; otherwise a skipped check is a
   # failure. tree-check itself is skipped on pull requests. This job is also the
   # check tree-check reads on the PR head, so it keeps this name.
   workflow-summary:
     if: ${{ always() }}
-    needs: [tree-check, checks]
+    needs: [tree-check, checks, go-test]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions: {}
     steps:
       - uses: re-actors/alls-green@v1.3.0
         with:
-          allowed-skips: ${{ needs.tree-check.outputs.run-checks == 'false' && 'checks' || 'tree-check' }}
+          allowed-skips: ${{ needs.tree-check.outputs.run-checks == 'false' && 'checks,go-test' || 'tree-check' }}
           jobs: ${{ toJSON(needs) }}
 
   # Releases from main when the Conventional Commits since the last tag call for
