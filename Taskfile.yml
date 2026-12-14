@@ -26,6 +26,8 @@ vars:
   GO_TEST_COVERAGE_VERSION: v2.20.0
   # renovate: datasource=github-releases depName=go-gremlins/gremlins
   GREMLINS_VERSION: v0.6.0
+  # renovate: datasource=github-releases depName=gotestyourself/gotestsum
+  GOTESTSUM_VERSION: v1.13.0
 
   # The Go toolchain go.mod targets. Every go command below runs it (see env).
   GO_TOOLCHAIN:
@@ -67,16 +69,18 @@ tasks:
     cmds:
       - "{{.BIN}}/prek run --all-files"
 
+  # gotestsum's testname format lists every test that ran with its result.
   test:
     desc: Run tests with the race detector
+    deps: [tool:gotestsum]
     cmds:
-      - go test -race -count=1 ./...
+      - "{{.BIN}}/gotestsum --format testname -- -race -count=1 ./..."
 
   cover:
     desc: Run tests with coverage and enforce the thresholds in .testcoverage.yml
-    deps: [tool:go-test-coverage]
+    deps: [tool:go-test-coverage, tool:gotestsum]
     cmds:
-      - go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...
+      - "{{.BIN}}/gotestsum --format testname -- -race -count=1 -covermode=atomic -coverprofile=coverage.out ./..."
       - "{{.BIN}}/go-test-coverage --config=.testcoverage.yml"
 
   mutate:
@@ -168,7 +172,7 @@ tasks:
 
   tools:
     desc: Install the pinned tools into ./bin (each also installs on first use)
-    deps: [tool:golangci-lint, tool:govulncheck, tool:go-licenses, tool:go-test-coverage, tool:gremlins, tool:prek]
+    deps: [tool:golangci-lint, tool:govulncheck, tool:go-licenses, tool:go-test-coverage, tool:gotestsum, tool:gremlins, tool:prek]
 
   tool:golangci-lint:
     internal: true
@@ -193,6 +197,12 @@ tasks:
     cmds:
       - task: go-install
         vars: {NAME: go-test-coverage, PKG: github.com/vladopajic/go-test-coverage/v2, MOD: github.com/vladopajic/go-test-coverage/v2, VER: "{{.GO_TEST_COVERAGE_VERSION}}"}
+
+  tool:gotestsum:
+    internal: true
+    cmds:
+      - task: go-install
+        vars: {NAME: gotestsum, PKG: gotest.tools/gotestsum, MOD: gotest.tools/gotestsum, VER: "{{.GOTESTSUM_VERSION}}"}
 
   tool:gremlins:
     internal: true
