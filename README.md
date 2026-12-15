@@ -489,6 +489,7 @@ relocks when it updates an action.
 task check          # every hook on every file (what CI runs)
 task test           # tests with the race detector
 task cover          # tests with the coverage gate
+task all-tests      # every test suite (the pre-push hook and CI's go-test job)
 task lint           # golangci-lint
 task fmt            # gofumpt and goimports
 task mutate         # mutation testing (mutate-diff BASE=<ref> for changed packages)

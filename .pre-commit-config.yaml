@@ -98,12 +98,12 @@ repos:
         files: ^\.pre-commit-hooks\.yaml$
       # The Go checks run through the Taskfile, so tool versions and the
       # go.mod toolchain (GOTOOLCHAIN) stay pinned in one place.
-      # Tests with the coverage gate run on push, not on every commit. CI's prek
-      # run is the pre-commit stage only, so it skips this hook: CI's go-test
-      # job runs the same command in parallel with prek.
-      - id: go-test
-        name: go test with coverage thresholds
-        entry: task cover
+      # Every test suite (task all-tests) runs on push, not on every commit.
+      # CI's prek run is the pre-commit stage only, so it skips this hook: CI's
+      # go-test job runs the same command in parallel with prek.
+      - id: all-tests
+        name: all test suites (task all-tests)
+        entry: task all-tests
         language: system
         types: [go]
         pass_filenames: false
