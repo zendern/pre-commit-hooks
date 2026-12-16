@@ -15,7 +15,7 @@ jobs:
   # Push to main only. A PR already ran every check on its head; when main now
   # holds exactly that tree (and the tools cache is current) there is nothing
   # left to test, so checks skips. run-checks is also true for a direct push, a
-  # merge that changed a cache input (go.sum, go.mod, Taskfile.yml, prek
+  # merge that changed a cache input (go.sum, go.mod, mise.toml, prek
   # config) or when main has no gha-shared- caches, which re-saves them.
   # `tested` only counts a green workflow-summary on the PR head, so the gate
   # below keeps that name.
@@ -48,54 +48,22 @@ jobs:
     # tree-check's own result.
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tree-check.outputs.run-checks == 'true') }}
     runs-on: ubuntu-24.04-arm
-    # A cold ./bin cache builds every Go tool from source; warm runs take a
+    # A cold tools cache builds the Go tools from source; warm runs take a
     # couple of minutes.
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
-        id: setup-go
+      # Checks out, installs mise and the tools pinned in mise.toml, and sets
+      # up Go from go.mod with the shared caches.
+      - uses: zendern/gha-shared/setup@v3.0.0
         with:
           go-version-file: go.mod
-      - name: Install Task (version pinned in Taskfile.yml)
-        run: |
-          version="$(sed -n 's/^  TASK_VERSION: *//p' Taskfile.yml)"
-          go install "github.com/go-task/task/v3/cmd/task@v${version}"
-      # The Go tools are built from source into ./bin (see Taskfile.yml).
-      # Restoring ./bin lets Task's status check in go-install see the right
-      # module version and Go toolchain and skip the build. A bumped pin in
-      # Taskfile.yml, go.mod or the Go version changes the key and rebuilds.
-      # The gha-shared- prefix is what tree-check looks for on main to know the
-      # cache exists; without it every push to main would run the checks.
-      - uses: actions/cache@v5.1.0
-        with:
-          path: bin
-          key: gha-shared-tools-${{ runner.os }}-${{ runner.arch }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.mod', 'Taskfile.yml') }}
-      # Same prek as `task setup` installs locally.
-      - name: Read the prek version pinned in Taskfile.yml
-        id: prek
-        run: |
-          echo "version=$(sed -n 's/^  PREK_VERSION: *//p' Taskfile.yml)" >> "$GITHUB_OUTPUT"
-      # Every hook in .pre-commit-config.yaml, exactly as it runs locally: file
-      # hygiene, zizmor, golangci-lint, this repo's own hooks on its workflows,
-      # the manifest check, go mod tidy, govulncheck, and go-licenses. The token turns on zizmor's online audits.
-      - name: Run prek hooks
-        uses: j178/prek-action@v3.0.2
-        env:
-          GH_TOKEN: ${{ github.token }}
-        with:
-          prek-version: ${{ steps.prek.outputs.version }}
-      # The lockfile against GitHub, as the runner checks it: a manual-stage
-      # hook, so commits stay offline. Naming the id fails if it isn't
-      # configured.
-      - name: Verify the workflow lockfile
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: prek run --hook-stage manual gh-actions-lock-verify --all-files
+      # Every pre-commit-stage hook in .pre-commit-config.yaml, exactly as it
+      # runs locally: file hygiene, zizmor, golangci-lint, this repo's own hooks
+      # on its workflows, the manifest check, go mod tidy, govulncheck, and
+      # go-licenses; then the lockfile against GitHub (gh-actions-lock-verify).
+      - uses: zendern/gha-shared/checks@v3.0.0
 
   # Tests with the coverage gate, in parallel with checks (no `needs` on it), as
   # in zendern/go-lang-project-template. Locally they are a pre-push hook, which
@@ -110,24 +78,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
-        id: setup-go
+      - uses: zendern/gha-shared/setup@v3.0.0
         with:
           go-version-file: go.mod
-      - name: Install Task (version pinned in Taskfile.yml)
-        run: |
-          version="$(sed -n 's/^  TASK_VERSION: *//p' Taskfile.yml)"
-          go install "github.com/go-task/task/v3/cmd/task@v${version}"
-      # Same ./bin cache and key as checks; whichever job finishes first saves it.
-      - uses: actions/cache@v5.1.0
-        with:
-          path: bin
-          key: gha-shared-tools-${{ runner.os }}-${{ runner.arch }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.mod', 'Taskfile.yml') }}
       - name: all test suites
-        run: task all-tests
+        run: mise run all-tests
 
   # Single required check (the shared default-branch ruleset requires a passing
   # workflow-summary). checks and go-test may skip only when tree-check said
@@ -166,25 +121,17 @@ jobs:
       group: release
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7.0.1
+      # No go-version-file: mise installs Go from mise.toml, and the job restores
+      # no Go cache, which a release job must not take from a PR run.
+      - uses: zendern/gha-shared/setup@v3.0.0
         with:
-          persist-credentials: false
           # svu reads every commit since the last tag.
-          fetch-depth: 0
-      - uses: actions/setup-go@v7.0.0
-        with:
-          go-version-file: go.mod
-          # A release job must not restore a cache a PR run could have written.
-          cache: false
-      - name: Install Task (version pinned in Taskfile.yml)
-        run: |
-          version="$(sed -n 's/^  TASK_VERSION: *//p' Taskfile.yml)"
-          go install "github.com/go-task/task/v3/cmd/task@v${version}"
+          fetch-depth: "0"
       - name: Release if the commits since the last tag call for one
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          next="$(task --silent next-version)"
+          next="$(mise run --quiet next-version)"
           if [ -z "$next" ]; then
             echo "No release: nothing since the last tag is a fix, feat, or breaking change."
             exit 0

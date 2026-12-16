@@ -1,7 +1,7 @@
 # pre-commit-hooks
 
 [![ci](https://github.com/zendern/pre-commit-hooks/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zendern/pre-commit-hooks/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/badge/Go_1.27-00ADD8?logo=go&logoColor=white)](https://go.dev) [![pre-commit](https://img.shields.io/badge/pre--commit-hooks-FAB040?logo=precommit&logoColor=white)](https://pre-commit.com) [![prek](https://img.shields.io/badge/prek-enabled-DE611A?logo=precommit&logoColor=white)](https://github.com/j178/prek) [![Task](https://img.shields.io/badge/Task-29BEB0?logo=task&logoColor=white)](https://taskfile.dev) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Go](https://img.shields.io/badge/Go_1.27-00ADD8?logo=go&logoColor=white)](https://go.dev) [![pre-commit](https://img.shields.io/badge/pre--commit-hooks-FAB040?logo=precommit&logoColor=white)](https://pre-commit.com) [![prek](https://img.shields.io/badge/prek-enabled-DE611A?logo=precommit&logoColor=white)](https://github.com/j178/prek) [![mise](https://img.shields.io/badge/mise-enabled-00ACC1)](https://mise.jdx.dev) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 
 Shared [pre-commit](https://pre-commit.com) hooks.
@@ -442,33 +442,34 @@ in `gpg.ssh.allowedSignersFile`. For GPG, set ownertrust on each key, or put
 
 ## Development
 
-Install Go 1.21 or newer, then [Task](https://taskfile.dev) at the
-`TASK_VERSION` pinned in `Taskfile.yml`:
+Install [mise](https://mise.jdx.dev/getting-started.html), then activate it in
+your shell (`mise activate`), or run tasks with `mise run`. Then:
 
 ```sh
-go install github.com/go-task/task/v3/cmd/task@v"$(sed -n 's/^  TASK_VERSION: *//p' Taskfile.yml)"
-task setup   # alias: task install-tools
+mise run setup   # alias: mise run install-tools
 ```
 
-`task setup` installs every other tool into `./bin` at the versions pinned in
-`Taskfile.yml` ([prek](https://prek.j178.dev), golangci-lint, govulncheck,
-go-licenses, go-test-coverage, gremlins),
-then the git hooks. Run it in the
-main checkout, not a worktree: worktrees share its hooks, and the hooks run the
-prek in the `./bin` of whichever checkout installed them. Every `go` command
-Task runs uses the exact toolchain in `go.mod` (`GOTOOLCHAIN`), which Go
-downloads when yours is a different version.
+`mise run setup` runs `mise install`, which installs every tool pinned in
+`mise.toml` (Go, [prek](https://prek.j178.dev), golangci-lint, govulncheck,
+go-licenses, go-test-coverage, gotestsum, gremlins, svu) into mise's own
+store, then `prek install` for the git hooks. Run it in the main checkout, not
+a worktree: the git hooks are shared by worktrees and run the prek of
+whichever checkout installed them. Go is the version in `mise.toml`, which must
+match the `go` directive in `go.mod`.
 
 Every check lives in `.pre-commit-config.yaml` and runs on commit: file
 hygiene, zizmor, golangci-lint (with gofumpt and goimports), this repo's own
-hooks on its workflows (including the lockfile check), the manifest check, tests with a 95% coverage gate
-(`.testcoverage.yml`), `go mod tidy`, govulncheck, and go-licenses. Commit
-messages are checked against Conventional Commits. Pushes run
+hooks on its workflows (including the lockfile check), the manifest check,
+`go mod tidy`, govulncheck, and go-licenses. Commit messages are checked
+against Conventional Commits. Tests with a 95% coverage gate
+(`.testcoverage.yml`) run on push instead (`mise run all-tests`, a `pre-push`
+hook), and CI runs them in its own `go-test` job, in parallel with the other
+hooks. Pushes run
 [`verify-commits`](#verify-commits) from the checkout, so an unsigned commit
 can't be pushed. CI runs the commit hooks on every file. A push to `main` skips
 that run when the merge is exactly a PR head whose `workflow-summary` check
 passed (`tree-check`), unless the merge changed a cache input (`go.mod`,
-`go.sum`, `Taskfile.yml`, the prek config) or `main` has no tools cache. The
+`go.sum`, `mise.toml`, the prek config) or `main` has no tools cache. The
 release job still runs, since it waits on `workflow-summary`, not on the
 checks. Mutation testing (gremlins, 95% efficacy and mutant coverage in
 `.gremlins.yaml`) is too slow for a hook: the `mutation` workflow runs it on
@@ -478,7 +479,7 @@ cannot mutate case conditions; write `if` statements.
 
 Workflows reference actions by tag, and `.github/workflows/actions.lock` pins
 every one of them, including the actions they call, to a commit. After adding
-or changing a `uses:` line, run `task lock` (`gh actions-lock`, which needs the
+or changing a `uses:` line, run `mise run lock` (`gh actions-lock`, which needs the
 [extension](https://github.com/github/gh-actions-lock) and a `gh` login). The
 [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local) hook fails a
 commit whose lockfile is incomplete, and CI runs
@@ -486,17 +487,18 @@ commit whose lockfile is incomplete, and CI runs
 relocks when it updates an action.
 
 ```sh
-task check          # every hook on every file (what CI runs)
-task test           # tests with the race detector
-task cover          # tests with the coverage gate
-task all-tests      # every test suite (the pre-push hook and CI's go-test job)
-task lint           # golangci-lint
-task fmt            # gofumpt and goimports
-task mutate         # mutation testing (mutate-diff BASE=<ref> for changed packages)
-task vuln           # govulncheck
-task licenses       # dependency license check
-task lock           # regenerate .github/workflows/actions.lock after editing a uses: line
-task next-version   # the version merging this branch would release (nothing if none; CI's release job uses it)
+mise run check                    # every hook on every file (CI's checks job)
+mise run test                     # tests with the race detector, each test listed
+mise run cover                    # tests with the coverage gate, each test listed
+mise run all-tests                # every test suite (the pre-push hook and CI's go-test job)
+mise run lint                     # golangci-lint
+mise run fmt                      # gofumpt and goimports
+mise run mutate                   # mutation testing
+BASE=<ref> mise run mutate-diff   # mutation testing of packages changed since <ref>
+mise run vuln                     # govulncheck
+mise run licenses                 # dependency license check
+mise run lock                     # regenerate .github/workflows/actions.lock after editing a uses: line
+mise run next-version             # the version merging this branch would release (nothing if none; CI's release job uses it)
 ```
 
 ### Releases
