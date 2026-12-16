@@ -1,6 +1,7 @@
 # Git hooks, run by prek (https://prek.j178.dev), a faster drop-in for
-# pre-commit. `prek install` sets up every hook type listed below, and CI runs
-# all of them with `prek run --all-files`. Remote hooks are frozen to a commit
+# pre-commit. `prek install` sets up every hook type listed below. CI runs the
+# pre-commit stage with `prek run --all-files`; the pre-push go-test hook runs
+# in CI as its own go-test job instead. Remote hooks are frozen to a commit
 # SHA with the tag in a comment (`prek autoupdate --freeze`).
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
 default_stages: [pre-commit]
@@ -97,12 +98,16 @@ repos:
         files: ^\.pre-commit-hooks\.yaml$
       # The Go checks run through the Taskfile, so tool versions and the
       # go.mod toolchain (GOTOOLCHAIN) stay pinned in one place.
+      # Tests with the coverage gate run on push, not on every commit. CI's prek
+      # run is the pre-commit stage only, so it skips this hook: CI's go-test
+      # job runs the same command in parallel with prek.
       - id: go-test
         name: go test with coverage thresholds
         entry: task cover
         language: system
         types: [go]
         pass_filenames: false
+        stages: [pre-push]
       # Go files too: adding or dropping an import can leave go.mod untidy.
       - id: go-mod-tidy
         name: go mod tidy
