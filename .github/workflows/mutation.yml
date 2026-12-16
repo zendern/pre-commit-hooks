@@ -31,23 +31,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: zendern/gha-shared/setup@v3.0.0
         with:
-          persist-credentials: false
           # The diff against the base branch needs its history.
-          fetch-depth: 0
-      - uses: actions/setup-go@v7.0.0
-        with:
+          fetch-depth: "0"
           go-version-file: go.mod
-      - name: Install Task (version pinned in Taskfile.yml)
-        run: |
-          version="$(sed -n 's/^  TASK_VERSION: *//p' Taskfile.yml)"
-          go install "github.com/go-task/task/v3/cmd/task@v${version}"
       - name: Mutate changed packages
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: task mutate-diff BASE="$BASE_SHA"
+        run: BASE="$BASE_SHA" mise run mutate-diff
       - name: Mutate the whole module
         if: github.event_name != 'pull_request'
-        run: task mutate
+        run: mise run mutate
