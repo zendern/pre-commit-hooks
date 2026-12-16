@@ -83,6 +83,14 @@ tasks:
       - "{{.BIN}}/gotestsum --format testname -- -race -count=1 -covermode=atomic -coverprofile=coverage.out ./..."
       - "{{.BIN}}/go-test-coverage --config=.testcoverage.yml"
 
+  # Every test suite in the repo: the pre-push hook and CI's go-test job both
+  # run this, so a new suite only needs adding here. One suite (cover) today;
+  # list more under cmds.
+  all-tests:
+    desc: Run every test suite (cover)
+    cmds:
+      - task: cover
+
   mutate:
     desc: Mutation test the module with gremlins (slow, so not a hook)
     deps: [tool:gremlins]

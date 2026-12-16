@@ -126,8 +126,8 @@ jobs:
         with:
           path: bin
           key: gha-shared-tools-${{ runner.os }}-${{ runner.arch }}-go${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.mod', 'Taskfile.yml') }}
-      - name: go test with coverage thresholds
-        run: task cover
+      - name: all test suites
+        run: task all-tests
 
   # Single required check (the shared default-branch ruleset requires a passing
   # workflow-summary). checks and go-test may skip only when tree-check said
