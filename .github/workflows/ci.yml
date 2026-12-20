@@ -2,6 +2,7 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -40,13 +41,13 @@ jobs:
 
   checks:
     needs: tree-check
-    # Pull requests always run (drafts included, as before). On a push to main,
-    # run unless tree-check says the merge was already tested. !cancelled() is
-    # load-bearing: tree-check is skipped on pull requests, and without a
-    # status function that would skip this job too. A failed tree-check leaves
-    # run-checks empty, so this skips and workflow-summary fails on
-    # tree-check's own result.
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tree-check.outputs.run-checks == 'true') }}
+    # Draft PRs skip CI (Renovate opens every PR as a draft);
+    # ready_for_review triggers a run. On a push to main, run unless tree-check
+    # says the merge was already tested. !cancelled() is load-bearing: tree-check
+    # is skipped on pull requests, and without a status function that would skip
+    # this job too. A failed tree-check leaves run-checks empty, so this skips
+    # and workflow-summary fails on tree-check's own result.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' && !github.event.pull_request.draft || needs.tree-check.outputs.run-checks == 'true') }}
     runs-on: ubuntu-24.04-arm
     # A cold tools cache builds the Go tools from source; warm runs take a
     # couple of minutes.
@@ -72,7 +73,7 @@ jobs:
   go-test:
     needs: tree-check
     # Same condition as checks.
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tree-check.outputs.run-checks == 'true') }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' && !github.event.pull_request.draft || needs.tree-check.outputs.run-checks == 'true') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:
@@ -88,9 +89,10 @@ jobs:
   # workflow-summary). checks and go-test may skip only when tree-check said
   # run-checks is false, i.e. the merge was already tested; otherwise a skipped check is a
   # failure. tree-check itself is skipped on pull requests. This job is also the
-  # check tree-check reads on the PR head, so it keeps this name.
+  # check tree-check reads on the PR head, so it keeps this name. Drafts skip it
+  # along with the rest of CI; marking one ready starts the run that produces it.
   workflow-summary:
-    if: ${{ always() }}
+    if: ${{ always() && !github.event.pull_request.draft }}
     needs: [tree-check, checks, go-test]
     runs-on: ubuntu-slim # require-runner-arch: allow
     timeout-minutes: 5
