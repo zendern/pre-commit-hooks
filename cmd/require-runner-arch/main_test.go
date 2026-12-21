@@ -191,15 +191,19 @@ func TestCheck(t *testing.T) {
 		{"block-list.yml", arm64, nil, []string{"a ubuntu-24.04 5"}},
 		{"group-labels.yml", arm64, nil, []string{"a ubuntu-24.04 5"}},
 		{"several-jobs.yml", arm64, nil, []string{"a ubuntu-24.04 3", "c windows-2025 7"}},
+		// ubuntu-slim (job b) is x64 only, so it passes either way.
 		{"x64-labels.yml", arm64, nil, []string{
 			"a ubuntu-latest 3",
-			"b ubuntu-slim 5",
 			"c windows-latest 7",
 			"d macos-15-intel 9",
 			"e macos-15-large 11",
 			"f macos-13 13",
 		}},
 		{"arm.yml", arm64, nil, nil},
+		// Only the exact label, in any case, is single-architecture; the other
+		// labels of the same job are still judged.
+		{"single-arch.yml", arm64, nil, []string{"c ubuntu-24.04 7", "d ubuntu-slim-extra 9"}},
+		{"single-arch.yml", x64, nil, nil},
 		{"x64-outside-runs-on.yml", arm64, nil, nil},
 		{"expression.yml", arm64, nil, []string{
 			"warn a ${{ matrix.os }} 3",

@@ -159,7 +159,7 @@ func judge(job string, ls []label, p policy) []finding {
 	var findings []finding
 	for _, l := range ls {
 		arch := archOf(l.node.Value)
-		if arch != "" && arch != p.arch && !labelAllowed(l) {
+		if arch != "" && arch != p.arch && !labelAllowed(l) && !singleArch(l.node.Value) {
 			findings = append(findings, finding{line: l.at.Line, job: job, label: l.node.Value})
 		}
 	}
@@ -229,6 +229,17 @@ func isSelfHosted(l label) bool {
 // architecture is known, or the job is exempt through it.
 func isSettled(l label) bool {
 	return archOf(l.node.Value) != "" || labelAllowed(l)
+}
+
+// singleArchLabels are GitHub-hosted runner labels with no build on the other
+// architecture, so --arch has nothing to move a job on one of them to.
+// ubuntu-slim, the single-CPU runner, is x64 only.
+var singleArchLabels = []string{"ubuntu-slim"}
+
+// singleArch reports whether a label is one of singleArchLabels. Case is
+// ignored because GitHub's labels do.
+func singleArch(v string) bool {
+	return slices.Contains(singleArchLabels, strings.ToLower(v))
 }
 
 func isExpression(v string) bool {

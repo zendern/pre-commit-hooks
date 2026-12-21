@@ -94,7 +94,7 @@ jobs:
   workflow-summary:
     if: ${{ always() && !github.event.pull_request.draft }}
     needs: [tree-check, checks, go-test]
-    runs-on: ubuntu-slim # require-runner-arch: allow
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions: {}
     steps:

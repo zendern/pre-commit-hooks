@@ -1,0 +1,9 @@
+jobs:
+  a:
+    runs-on: ubuntu-slim
+  b:
+    runs-on: UBUNTU-Slim
+  c:
+    runs-on: [ubuntu-slim, ubuntu-24.04]
+  d:
+    runs-on: ubuntu-slim-extra

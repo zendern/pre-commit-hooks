@@ -225,6 +225,13 @@ The hook knows GitHub's own runner labels:
 | `macos-*-intel`, `macos-*-large`, `macos-13` | x64 |
 | other `macos-*` | arm64 |
 
+`ubuntu-slim`, the single-CPU runner for light jobs, is x64 only: GitHub has no
+arm64 build of it. A job on it passes whatever `--arch` says, since there is no
+runner of the required architecture to move it to, so `--arch=arm64` still
+fails every other x64 label but leaves `ubuntu-slim` jobs alone. If GitHub adds
+an arm64 build, `ubuntu-slim` comes off that list and the hook starts requiring
+the arm64 label.
+
 It can't tell the architecture of any other label, so by default a job with only
 those labels, or with the `self-hosted` label, passes with a
 [warning](#warnings).
