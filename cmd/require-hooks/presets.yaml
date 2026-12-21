@@ -17,13 +17,12 @@
 
 # Every repository: a secret scanner, and the file hygiene and syntax checks
 # from github.com/pre-commit/pre-commit-hooks, which prek's repo: builtin has
-# under the same ids (all but detect-aws-credentials), so one preset serves
-# pre-commit and prek alike. The JSON, YAML, TOML and XML checks only run on
-# those files, so they cost nothing in a repository without them.
+# under the same ids, so one preset serves pre-commit and prek alike. The JSON,
+# YAML, TOML and XML checks only run on those files, so they cost nothing in a
+# repository without them.
 base:
   - [gitleaks, gitleaks-docker, gitleaks-system, trufflehog, detect-secrets]
   - detect-private-key
-  - detect-aws-credentials
   - check-merge-conflict
   - check-added-large-files
   - check-case-conflict

@@ -640,33 +640,29 @@ use `checkov_diff`.
 
 | Preset | Requires |
 | --- | --- |
-| `base` | `gitleaks` \| `gitleaks-docker` \| `gitleaks-system` \| `trufflehog` \| `detect-secrets`; `detect-private-key`; `detect-aws-credentials`; `check-merge-conflict`; `check-added-large-files`; `check-case-conflict`; `check-illegal-windows-names`; `check-symlinks`; `destroyed-symlinks`; `check-executables-have-shebangs`; `check-shebang-scripts-are-executable`; `check-json`; `check-yaml`; `check-toml`; `check-xml`; `check-vcs-permalinks`; `end-of-file-fixer`; `trailing-whitespace`; `mixed-line-ending`; `fix-byte-order-marker`; `no-commit-to-branch`; `forbid-new-submodules` |
-| `github-actions` | `actionlint` \| `actionlint-docker` \| `actionlint-system`; `zizmor`; `no-latest-runners`; `require-timeouts`; `gh-actions-lock-verify-local` |
-| `conventional-commits` | `conventional-pre-commit` \| `commitizen` \| `commitlint` |
+| `base` | `gitleaks` \\| `gitleaks-docker` \\| `gitleaks-system` \\| `trufflehog` \\| `detect-secrets`; `detect-private-key`; `check-merge-conflict`; `check-added-large-files`; `check-case-conflict`; `check-illegal-windows-names`; `check-symlinks`; `destroyed-symlinks`; `check-executables-have-shebangs`; `check-shebang-scripts-are-executable`; `check-json`; `check-yaml`; `check-toml`; `check-xml`; `check-vcs-permalinks`; `end-of-file-fixer`; `trailing-whitespace`; `mixed-line-ending`; `fix-byte-order-marker`; `no-commit-to-branch`; `forbid-new-submodules` |
+| `github-actions` | `actionlint` \\| `actionlint-docker` \\| `actionlint-system`; `zizmor`; `no-latest-runners`; `require-timeouts`; `gh-actions-lock-verify-local` |
+| `conventional-commits` | `conventional-pre-commit` \\| `commitizen` \\| `commitlint` |
 | `signed-commits` | `verify-commits` |
-| `go` | `gofmt` \| `gofumpt` \| `goimports` \| `go-fmt` \| `golangci-lint-fmt`; `golangci-lint` \| `golangci-lint-full` \| `go-staticcheck-mod`; `go-vet` \| `go-vet-mod` \| `golangci-lint` \| `golangci-lint-full`; `go-mod-tidy` \| `go-mod-tidy-repo`; `govulncheck` |
-| `python` | `ruff-check` \| `ruff`; `ruff-format`; `mypy` \| `pyright` \| `basedpyright` \| `ty` \| `pyrefly-check`; `pip-audit` |
-| `shell` | `shellcheck`; `shfmt` \| `shfmt-src` \| `shfmt-docker` |
-| `terraform` | `terraform_fmt`; `terraform_validate`; `terraform_tflint` \| `tflint`; `terraform_checkov` \| `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `terraform_trivy` \| `trivy` |
-| `opentofu` | `tofu_fmt`; `tofu_validate`; `tofu_tflint` \| `tflint`; `tofu_checkov` \| `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `tofu_trivy` \| `trivy` |
-| `cloudformation` | `cfn-lint` \| `cfn-lint-rc` \| `cfn-python-lint`; `cfn-guard` \| `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `trivy` |
-| `containers` | `hadolint` \| `hadolint-docker`; `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `trivy` |
+| `go` | `gofmt` \\| `gofumpt` \\| `goimports` \\| `go-fmt` \\| `golangci-lint-fmt`; `golangci-lint` \\| `golangci-lint-full` \\| `go-staticcheck-mod`; `go-vet` \\| `go-vet-mod` \\| `golangci-lint` \\| `golangci-lint-full`; `go-mod-tidy` \\| `go-mod-tidy-repo`; `govulncheck` |
+| `python` | `ruff-check` \\| `ruff`; `ruff-format`; `mypy` \\| `pyright` \\| `basedpyright` \\| `ty` \\| `pyrefly-check`; `pip-audit` |
+| `shell` | `shellcheck`; `shfmt` \\| `shfmt-src` \\| `shfmt-docker` |
+| `terraform` | `terraform_fmt`; `terraform_validate`; `terraform_tflint` \\| `tflint`; `terraform_checkov` \\| `checkov` \\| `checkov_container` \\| `checkov_diff` \\| `checkov_diff_container` \\| `terraform_trivy` \\| `trivy` |
+| `opentofu` | `tofu_fmt`; `tofu_validate`; `tofu_tflint` \\| `tflint`; `tofu_checkov` \\| `checkov` \\| `checkov_container` \\| `checkov_diff` \\| `checkov_diff_container` \\| `tofu_trivy` \\| `trivy` |
+| `cloudformation` | `cfn-lint` \\| `cfn-lint-rc` \\| `cfn-python-lint`; `cfn-guard` \\| `checkov` \\| `checkov_container` \\| `checkov_diff` \\| `checkov_diff_container` \\| `trivy` |
+| `containers` | `hadolint` \\| `hadolint-docker`; `checkov` \\| `checkov_container` \\| `checkov_diff` \\| `checkov_diff_container` \\| `trivy` |
 
 The presets live in [`cmd/require-hooks/presets.yaml`](cmd/require-hooks/presets.yaml),
 built into the hook. An unknown preset fails with the list of known ones.
 
 `base` works the same under pre-commit and prek. Its hygiene and syntax hooks
 are the ones [pre-commit-hooks](https://github.com/pre-commit/pre-commit-hooks)
-publishes, and prek's `repo: builtin` has each of them under the same id except
-`detect-aws-credentials`. Only the id is compared, so declare them from that
-repository (pre-commit has no `builtin` repo) or, under prek, from
-`repo: builtin`, with `detect-aws-credentials` from the repository.
+publishes, and prek's `repo: builtin` has each of them under the same id. Only
+the id is compared, so declare them from that repository (pre-commit has no
+`builtin` repo) or, under prek, from `repo: builtin`.
 
 A few `base` hooks need care:
 
-- `detect-aws-credentials` looks for the AWS secrets configured on the machine,
-  and fails where there are none, as in CI, unless you pass it
-  `--allow-missing-credentials`.
 - `no-commit-to-branch` fails on a checkout of `main` or `master` (pass
   `--branch` to change which). Pull requests check out a detached merge commit,
   which it allows, but a CI job that runs on the branch itself, such as on a
