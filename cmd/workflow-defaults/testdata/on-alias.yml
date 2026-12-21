@@ -1,0 +1,3 @@
+name: CI
+run-name: &event pull_request
+on: *event

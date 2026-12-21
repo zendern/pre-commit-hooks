@@ -1,0 +1,2 @@
+on: pull_request
+concurrency: ci-${{ github.ref }}
