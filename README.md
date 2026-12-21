@@ -19,8 +19,9 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`no-latest-runners`](#no-latest-runners): pin runner labels instead of `*-latest`
     - [`require-timeouts`](#require-timeouts): require `timeout-minutes` on jobs (and steps)
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
-    - [`allowed-runners`](#allowed-runners): allow only the runner labels you list
+    - [`workflow-defaults`](#workflow-defaults): opt-in defaults for pull request workflows (permissions, concurrency, trigger types)
     - [`consistent-action-refs`](#consistent-action-refs): one version per action across the repository
+    - [`allowed-runners`](#allowed-runners): allow only the runner labels you list
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
@@ -42,9 +43,11 @@ repos:
       - id: require-timeouts
       - id: require-runner-arch
         args: [--arch=arm64]
+      - id: workflow-defaults
+        args: [--empty-permissions, --concurrency]
+      - id: consistent-action-refs
       - id: allowed-runners
         args: ["--allow=ubuntu-26.04-arm,ubuntu-slim"]
-      - id: consistent-action-refs
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -274,39 +277,35 @@ Some jobs have to stay on another architecture, such as one that builds
 
 - Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
 
-#### `allowed-runners`
+#### `workflow-defaults`
 
-Fails when a workflow job runs on a runner label, or in a runner group, that
-you haven't allowed. It keeps a repository on the runner images it chose: a
-job can't move to a newer image, the other CPU architecture or a larger runner
-unless the label is added to the list on purpose. It complements
-[`no-latest-runners`](#no-latest-runners), which only rejects floating labels.
-
-`--allow` is required, and takes a comma-separated list of runner labels and
-group names. It can be given more than once, and the lists add up.
+Fails when a pull request workflow is missing a workflow-level default that you
+opt into. Each check has its own flag, and at least one is required:
 
 ```yaml
     hooks:
-      - id: allowed-runners
-        args: ["--allow=ubuntu-26.04-arm,ubuntu-slim"]
+      - id: workflow-defaults
+        args: [--empty-permissions, --concurrency, "--pr-types=opened,synchronize,reopened,ready_for_review"]
 ```
 
-Alongside [`require-runner-arch`](#require-runner-arch), a label of the other
-architecture passes this hook but still fails that one. `ubuntu-slim` is the
-exception: GitHub has no arm64 build of it, so `require-runner-arch` passes it
-under `--arch=arm64`.
+Quote a flag that holds commas: in a YAML flow list, a bare comma starts the
+next argument.
 
-It parses each workflow and reads `jobs.<id>.runs-on` in every form: a label, a
-list of labels, or a `group`/`labels` object. Every label must be on the list,
-and so must the group name. For a self-hosted runner that means listing
-`self-hosted` and each of its other labels.
+Only workflows triggered by `pull_request` or `pull_request_target` are
+checked; `on:` can be an event, a list of events or a mapping.
 
-Jobs that call a reusable workflow (`jobs.<id>.uses`) have no `runs-on`, so
-they are skipped; the called workflow's own jobs are checked where it lives.
+| Flag | Requires | Why |
+| --- | --- | --- |
+| `--empty-permissions` | top-level `permissions: {}` | The `GITHUB_TOKEN` gets no scopes by default, so each job grants only what it needs in its own `permissions`. |
+| `--concurrency` | top-level `concurrency` with `cancel-in-progress: true` | A new push cancels the run still going for the same group instead of both running to the end. A `concurrency` that is only a group name doesn't cancel anything. |
+| `--pr-types=type,...` | every listed type under `types` on the `pull_request` and `pull_request_target` triggers | Without `types`, GitHub runs those triggers only on `opened`, `synchronize` and `reopened`, so a workflow that should react to `ready_for_review` or `labeled` doesn't. |
 
-Labels and group names set through an expression
-(`runs-on: ${{ matrix.os }}`) can't be resolved, so they get a
-[warning](#warnings).
+`--pr-types` takes a comma-separated list, or the flag repeated. A trigger with
+no `types` is checked against GitHub's default.
+
+A `cancel-in-progress` set through an expression
+(`cancel-in-progress: ${{ github.event_name == 'pull_request' }}`) can't be
+resolved, so it gets a [warning](#warnings).
 #### `consistent-action-refs`
 
 Fails when one action is used at more than one version across the repository,
@@ -340,22 +339,39 @@ one there either), so it gets a [warning](#warnings).
 Failure output
 
 ```
-.github/workflows/ci.yml:12: job "build" runs on "ubuntu-22.04", not an allowed label
-.github/workflows/ci.yml:20: job "bench" runs on group "big-runners", not an allowed group
+.github/workflows/ci.yml:1: top-level permissions is not {}
+.github/workflows/ci.yml:8: top-level concurrency does not set cancel-in-progress: true
+.github/workflows/ci.yml:4: pull_request types do not include ready_for_review
+.github/workflows/lint.yml:1: no top-level concurrency
+.github/workflows/lint.yml:3: pull_request has no types, so GitHub's default (opened, synchronize, reopened) does not include ready_for_review
 ```
 
-On failure, the hook prints the allowed list.
+A finding about a key the workflow doesn't have is reported on line 1.
 
 ##### Exclusions
 
-- One job: put `# allowed-runners: allow` on its `runs-on` line (or on a list
-  item's or the `group` line).
+- One check: put `# workflow-defaults: allow` on the `permissions:`,
+  `concurrency:`, `pull_request:` or `pull_request_target:` line.
 
   ```yaml
-  runs-on: macos-15 # allowed-runners: allow
+  on:
+    pull_request_target: # workflow-defaults: allow
+      types: [labeled]
+  permissions: # workflow-defaults: allow
+    contents: read
+    pull-requests: write
   ```
 
-- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
+- One file: put `# workflow-defaults: allow` on its `on:` line.
+
+  ```yaml
+  on: # workflow-defaults: allow
+    pull_request:
+  ```
+
+- Whole files by name: add `exclude:` to the hook in your
+  `.pre-commit-config.yaml`.
+
 .github/workflows/ci.yml:14: actions/checkout@v4 also used at v5
 .github/workflows/release.yml:9: actions/checkout@v5 also used at v4
 ```
@@ -381,6 +397,39 @@ Every use of a drifted action is reported, with the other versions in use.
           args: [action.yml]
   ```
 
+#### `allowed-runners`
+
+Fails when a workflow job runs on a runner label, or in a runner group, that
+you haven't allowed. It keeps a repository on the runner images it chose: a
+job can't move to a newer image, the other CPU architecture or a larger runner
+unless the label is added to the list on purpose. It complements
+[`no-latest-runners`](#no-latest-runners), which only rejects floating labels.
+
+`--allow` is required, and takes a comma-separated list of runner labels and
+group names. It can be given more than once, and the lists add up.
+
+```yaml
+    hooks:
+      - id: allowed-runners
+        args: ["--allow=ubuntu-26.04-arm,ubuntu-slim"]
+```
+
+Alongside [`require-runner-arch`](#require-runner-arch), a label of the other
+architecture passes this hook but still fails that one. `ubuntu-slim` is the
+exception: GitHub has no arm64 build of it, so `require-runner-arch` passes it
+under `--arch=arm64`.
+
+It parses each workflow and reads `jobs.<id>.runs-on` in every form: a label, a
+list of labels, or a `group`/`labels` object. Every label must be on the list,
+and so must the group name. For a self-hosted runner that means listing
+`self-hosted` and each of its other labels.
+
+Jobs that call a reusable workflow (`jobs.<id>.uses`) have no `runs-on`, so
+they are skipped; the called workflow's own jobs are checked where it lives.
+
+Labels and group names set through an expression
+(`runs-on: ${{ matrix.os }}`) can't be resolved, so they get a
+[warning](#warnings).
 #### Workflow lockfile (`gh-actions-lock`)
 
 These hooks wrap GitHub's [`gh-actions-lock`](https://github.com/github/gh-actions-lock)
