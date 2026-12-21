@@ -19,6 +19,13 @@
   language: golang
   verbose: true # a passing hook's warnings are hidden otherwise
   files: ^\.github/workflows/.*\.ya?ml$
+- id: workflow-defaults
+  name: pull request workflow defaults
+  description: Opt-in workflow-level defaults for pull request workflows. Pass at least one of --empty-permissions, --concurrency or --pr-types=type,...
+  entry: workflow-defaults
+  language: golang
+  verbose: true # a passing hook's warnings are hidden otherwise
+  files: ^\.github/workflows/.*\.ya?ml$
 # gh-actions-lock is a Go module, so prek and pre-commit build it with `go
 # install` at the pinned version (the Go checksum database rejects a moved
 # tag). renovate.json bumps it through the `# renovate:` comment.

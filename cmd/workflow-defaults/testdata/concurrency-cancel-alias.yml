@@ -1,0 +1,10 @@
+on: pull_request
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: test-${{ github.ref }}
+      cancel-in-progress: &cancel ${{ inputs.cancel }}
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: *cancel
