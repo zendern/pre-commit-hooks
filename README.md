@@ -640,7 +640,7 @@ use `checkov_diff`.
 
 | Preset | Requires |
 | --- | --- |
-| `base` | `gitleaks` \| `gitleaks-docker` \| `gitleaks-system` \| `trufflehog` \| `detect-secrets`; `detect-private-key`; `check-merge-conflict`; `end-of-file-fixer`; `trailing-whitespace` |
+| `base` | `gitleaks` \| `gitleaks-docker` \| `gitleaks-system` \| `trufflehog` \| `detect-secrets`; `detect-private-key`; `check-merge-conflict`; `check-added-large-files`; `check-case-conflict`; `check-symlinks`; `check-executables-have-shebangs`; `check-shebang-scripts-are-executable`; `check-json`; `check-yaml`; `check-toml`; `end-of-file-fixer`; `trailing-whitespace`; `mixed-line-ending` |
 | `github-actions` | `actionlint` \| `actionlint-docker` \| `actionlint-system`; `zizmor`; `no-latest-runners`; `require-timeouts`; `gh-actions-lock-verify-local` |
 | `conventional-commits` | `conventional-pre-commit` \| `commitizen` \| `commitlint` |
 | `signed-commits` | `verify-commits` |

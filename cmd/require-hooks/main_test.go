@@ -47,11 +47,11 @@ func TestRunMissing(t *testing.T) {
 	}
 	want := path + `: missing one of "gitleaks", "gitleaks-docker", "gitleaks-system", "trufflehog", "detect-secrets" (preset base)` + "\n" +
 		path + `: missing hook "detect-private-key" (preset base)` + "\n" +
+		path + `: missing hook "check-yaml" (preset base)` + "\n" +
 		path + `: missing hook "zizmor" (preset github-actions)` + "\n" +
 		path + `: missing hook "no-latest-runners" (preset github-actions)` + "\n" +
 		path + `: missing hook "require-timeouts" (preset github-actions)` + "\n" +
-		path + `: missing hook "gh-actions-lock-verify-local" (preset github-actions)` + "\n" +
-		path + `: missing hook "check-yaml" (--ids)` + "\n"
+		path + `: missing hook "gh-actions-lock-verify-local" (preset github-actions)` + "\n"
 	if stdout.String() != want {
 		t.Errorf("stdout %q, want %q", stdout.String(), want)
 	}
@@ -309,10 +309,17 @@ func TestHookIDs(t *testing.T) {
 		want []string
 	}{
 		{"complete.yaml", []string{
-			"check-hooks-apply", "check-merge-conflict", "detect-private-key", "end-of-file-fixer",
-			"gitleaks", "go-mod-tidy-repo", "go-staticcheck-mod", "go-vet", "golangci-lint-fmt", "govulncheck", "trailing-whitespace",
+			"check-added-large-files", "check-case-conflict", "check-executables-have-shebangs", "check-hooks-apply",
+			"check-json", "check-merge-conflict", "check-shebang-scripts-are-executable", "check-symlinks",
+			"check-toml", "check-yaml", "detect-private-key", "end-of-file-fixer", "gitleaks", "go-mod-tidy-repo",
+			"go-staticcheck-mod", "go-vet", "golangci-lint-fmt", "govulncheck", "mixed-line-ending",
+			"trailing-whitespace",
 		}},
-		{"partial.yaml", []string{"actionlint", "check-merge-conflict", "end-of-file-fixer", "trailing-whitespace"}},
+		{"partial.yaml", []string{
+			"actionlint", "check-added-large-files", "check-case-conflict", "check-executables-have-shebangs",
+			"check-json", "check-merge-conflict", "check-shebang-scripts-are-executable", "check-symlinks",
+			"check-toml", "end-of-file-fixer", "mixed-line-ending", "trailing-whitespace",
+		}},
 		{"aliases.yaml", []string{"check-merge-conflict", "detect-private-key", "end-of-file-fixer", "gitleaks", "trailing-whitespace"}},
 		{"odd-shapes.yaml", nil},
 		{"repos-not-a-list.yaml", nil},

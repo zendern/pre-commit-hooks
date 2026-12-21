@@ -15,14 +15,25 @@
 # an empty list or repeats an id, and no requirement's ids are a subset of
 # another's in the same preset (that one would be redundant).
 
-# Every repository: a secret scanner, and basic file hygiene from
-# github.com/pre-commit/pre-commit-hooks.
+# Every repository: a secret scanner, and the file hygiene and syntax checks
+# from github.com/pre-commit/pre-commit-hooks (built into prek as well). The
+# JSON, YAML and TOML checks only run on those files, so they cost nothing in a
+# repository without them.
 base:
   - [gitleaks, gitleaks-docker, gitleaks-system, trufflehog, detect-secrets]
   - detect-private-key
   - check-merge-conflict
+  - check-added-large-files
+  - check-case-conflict
+  - check-symlinks
+  - check-executables-have-shebangs
+  - check-shebang-scripts-are-executable
+  - check-json
+  - check-yaml
+  - check-toml
   - end-of-file-fixer
   - trailing-whitespace
+  - mixed-line-ending
 
 # Repositories with GitHub Actions workflows: actionlint validates and lints,
 # zizmor scans.
