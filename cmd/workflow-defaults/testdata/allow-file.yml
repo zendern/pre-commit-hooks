@@ -1,0 +1,2 @@
+on: # workflow-defaults: allow
+  pull_request:

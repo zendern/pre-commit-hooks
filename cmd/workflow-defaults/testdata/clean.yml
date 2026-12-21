@@ -1,0 +1,11 @@
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04

@@ -19,8 +19,9 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`no-latest-runners`](#no-latest-runners): pin runner labels instead of `*-latest`
     - [`require-timeouts`](#require-timeouts): require `timeout-minutes` on jobs (and steps)
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
-    - [`require-gate-job`](#require-gate-job): the gate job needs every other job and runs when one fails
+    - [`workflow-defaults`](#workflow-defaults): opt-in defaults for pull request workflows (permissions, concurrency, trigger types)
     - [`consistent-action-refs`](#consistent-action-refs): one version per action across the repository
+    - [`require-gate-job`](#require-gate-job): the gate job needs every other job and runs when one fails
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
@@ -42,9 +43,11 @@ repos:
       - id: require-timeouts
       - id: require-runner-arch
         args: [--arch=arm64]
+      - id: workflow-defaults
+        args: [--empty-permissions, --concurrency]
+      - id: consistent-action-refs
       - id: require-gate-job
         args: [--job=ci]
-      - id: consistent-action-refs
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -274,6 +277,126 @@ Some jobs have to stay on another architecture, such as one that builds
 
 - Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
 
+#### `workflow-defaults`
+
+Fails when a pull request workflow is missing a workflow-level default that you
+opt into. Each check has its own flag, and at least one is required:
+
+```yaml
+    hooks:
+      - id: workflow-defaults
+        args: [--empty-permissions, --concurrency, "--pr-types=opened,synchronize,reopened,ready_for_review"]
+```
+
+Quote a flag that holds commas: in a YAML flow list, a bare comma starts the
+next argument.
+
+Only workflows triggered by `pull_request` or `pull_request_target` are
+checked; `on:` can be an event, a list of events or a mapping.
+
+| Flag | Requires | Why |
+| --- | --- | --- |
+| `--empty-permissions` | top-level `permissions: {}` | The `GITHUB_TOKEN` gets no scopes by default, so each job grants only what it needs in its own `permissions`. |
+| `--concurrency` | top-level `concurrency` with `cancel-in-progress: true` | A new push cancels the run still going for the same group instead of both running to the end. A `concurrency` that is only a group name doesn't cancel anything. |
+| `--pr-types=type,...` | every listed type under `types` on the `pull_request` and `pull_request_target` triggers | Without `types`, GitHub runs those triggers only on `opened`, `synchronize` and `reopened`, so a workflow that should react to `ready_for_review` or `labeled` doesn't. |
+
+`--pr-types` takes a comma-separated list, or the flag repeated. A trigger with
+no `types` is checked against GitHub's default.
+
+A `cancel-in-progress` set through an expression
+(`cancel-in-progress: ${{ github.event_name == 'pull_request' }}`) can't be
+resolved, so it gets a [warning](#warnings).
+#### `consistent-action-refs`
+
+Fails when one action is used at more than one version across the repository,
+such as `actions/checkout@v4` in one workflow and `actions/checkout@v5` in
+another. Workflows drift that way when an action is bumped in one file and not
+the rest, so two pipelines quietly run different code for the same step.
+
+```yaml
+    hooks:
+      - id: consistent-action-refs
+```
+
+It reads every `uses:` in the repository's workflows (`.github/workflows/`) and
+composite actions (`.github/actions/**/action.yml`), on every commit, whatever
+the commit changed. A bump in one workflow is then compared with the workflows
+the commit doesn't touch, which is how drift usually starts:
+
+- `jobs.<id>.steps[*].uses`
+- `jobs.<id>.uses` (reusable workflow calls)
+- `runs.steps[*].uses` in an `action.yml`
+
+The action is everything before `@`, compared without regard to case, as GitHub
+does; the version is everything after it (a tag, branch or commit SHA),
+compared exactly. These are skipped, since they have no version to compare:
+local actions and workflows (`./...`), Docker images (`docker://...`), actions in
+the same repository (`$/...`), and a `uses:` with no `@`.
+
+A `uses:` set through an expression can't be resolved (GitHub doesn't resolve
+one there either), so it gets a [warning](#warnings).
+
+Failure output
+
+```
+.github/workflows/ci.yml:1: top-level permissions is not {}
+.github/workflows/ci.yml:8: top-level concurrency does not set cancel-in-progress: true
+.github/workflows/ci.yml:4: pull_request types do not include ready_for_review
+.github/workflows/lint.yml:1: no top-level concurrency
+.github/workflows/lint.yml:3: pull_request has no types, so GitHub's default (opened, synchronize, reopened) does not include ready_for_review
+```
+
+A finding about a key the workflow doesn't have is reported on line 1.
+
+##### Exclusions
+
+- One check: put `# workflow-defaults: allow` on the `permissions:`,
+  `concurrency:`, `pull_request:` or `pull_request_target:` line.
+
+  ```yaml
+  on:
+    pull_request_target: # workflow-defaults: allow
+      types: [labeled]
+  permissions: # workflow-defaults: allow
+    contents: read
+    pull-requests: write
+  ```
+
+- One file: put `# workflow-defaults: allow` on its `on:` line.
+
+  ```yaml
+  on: # workflow-defaults: allow
+    pull_request:
+  ```
+
+- Whole files by name: add `exclude:` to the hook in your
+  `.pre-commit-config.yaml`.
+
+.github/workflows/ci.yml:14: actions/checkout@v4 also used at v5
+.github/workflows/release.yml:9: actions/checkout@v5 also used at v4
+```
+
+Every use of a drifted action is reported, with the other versions in use.
+
+##### Exclusions
+
+- One use: put `# consistent-action-refs: allow` on its `uses:` line. It is
+  left out of the comparison entirely, so it neither fails nor makes other
+  uses fail.
+
+  ```yaml
+  - uses: actions/checkout@v3 # consistent-action-refs: allow
+  ```
+
+- A repository that is itself an action keeps its `action.yml` at the root;
+  pass it as an argument to compare it too:
+
+  ```yaml
+      hooks:
+        - id: consistent-action-refs
+          args: [action.yml]
+  ```
+
 #### `require-gate-job`
 
 Fails when a pull request workflow's gate job doesn't need every other job. A
@@ -321,101 +444,6 @@ A `needs` entry that names no job is left to
 [actionlint](https://github.com/rhysd/actionlint). A `needs` set through an
 expression can't be resolved, so it gets a [warning](#warnings). On the gate,
 any job might be in it, so the other jobs aren't checked against it.
-#### `consistent-action-refs`
-
-Fails when one action is used at more than one version across the repository,
-such as `actions/checkout@v4` in one workflow and `actions/checkout@v5` in
-another. Workflows drift that way when an action is bumped in one file and not
-the rest, so two pipelines quietly run different code for the same step.
-
-```yaml
-    hooks:
-      - id: consistent-action-refs
-```
-
-It reads every `uses:` in the repository's workflows (`.github/workflows/`) and
-composite actions (`.github/actions/**/action.yml`), on every commit, whatever
-the commit changed. A bump in one workflow is then compared with the workflows
-the commit doesn't touch, which is how drift usually starts:
-
-- `jobs.<id>.steps[*].uses`
-- `jobs.<id>.uses` (reusable workflow calls)
-- `runs.steps[*].uses` in an `action.yml`
-
-The action is everything before `@`, compared without regard to case, as GitHub
-does; the version is everything after it (a tag, branch or commit SHA),
-compared exactly. These are skipped, since they have no version to compare:
-local actions and workflows (`./...`), Docker images (`docker://...`), actions in
-the same repository (`$/...`), and a `uses:` with no `@`.
-
-A `uses:` set through an expression can't be resolved (GitHub doesn't resolve
-one there either), so it gets a [warning](#warnings).
-
-Failure output
-
-```
-.github/workflows/ci.yml:3: no "ci" gate job
-.github/workflows/ci.yml:12: job "build" is not in "ci" needs
-.github/workflows/ci.yml:15: gate "ci" does not run when a needed job fails; add if: always() or !cancelled()
-```
-
-##### Jobs after the gate
-
-Some jobs should run only once the gate passes, such as a deploy preview or a
-release. Name them in `--after-gate` (comma-separated, or the flag repeated),
-and each one the workflow has must list the gate in its `needs`:
-
-```yaml
-    hooks:
-      - id: require-gate-job
-        args: [--job=ci, "--after-gate=deploy-preview,release"]
-```
-
-Quote it: in a YAML flow list, a bare comma starts the next argument.
-
-```
-.github/workflows/ci.yml:20: job "release" does not wait for "ci"
-```
-
-A listed job that a workflow doesn't have is ignored.
-
-##### Exclusions
-
-- One job: put `# require-gate-job: allow` on its key line. It no longer has to
-  be in the gate's `needs` or, if it's in `--after-gate`, to wait for the gate.
-
-  ```yaml
-  jobs:
-    benchmark: # require-gate-job: allow
-      runs-on: ubuntu-24.04
-  ```
-
-- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
-.github/workflows/ci.yml:14: actions/checkout@v4 also used at v5
-.github/workflows/release.yml:9: actions/checkout@v5 also used at v4
-```
-
-Every use of a drifted action is reported, with the other versions in use.
-
-##### Exclusions
-
-- One use: put `# consistent-action-refs: allow` on its `uses:` line. It is
-  left out of the comparison entirely, so it neither fails nor makes other
-  uses fail.
-
-  ```yaml
-  - uses: actions/checkout@v3 # consistent-action-refs: allow
-  ```
-
-- A repository that is itself an action keeps its `action.yml` at the root;
-  pass it as an argument to compare it too:
-
-  ```yaml
-      hooks:
-        - id: consistent-action-refs
-          args: [action.yml]
-  ```
-
 #### Workflow lockfile (`gh-actions-lock`)
 
 These hooks wrap GitHub's [`gh-actions-lock`](https://github.com/github/gh-actions-lock)
