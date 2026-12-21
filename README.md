@@ -43,7 +43,7 @@ repos:
       - id: require-runner-arch
         args: [--arch=arm64]
       - id: allowed-runners
-        args: ["--allow=ubuntu-24.04,ubuntu-24.04-arm"]
+        args: ["--allow=ubuntu-26.04-arm,ubuntu-slim"]
       - id: consistent-action-refs
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
@@ -288,8 +288,13 @@ group names. It can be given more than once, and the lists add up.
 ```yaml
     hooks:
       - id: allowed-runners
-        args: ["--allow=ubuntu-24.04-arm,ubuntu-24.04"]
+        args: ["--allow=ubuntu-26.04-arm,ubuntu-slim"]
 ```
+
+Alongside [`require-runner-arch`](#require-runner-arch), a label of the other
+architecture passes this hook but still fails that one. `ubuntu-slim`, the
+single-CPU runner for light jobs, is x64 only, so with `--arch=arm64` put
+`# require-runner-arch: allow` on the `runs-on` line of each job that uses it.
 
 It parses each workflow and reads `jobs.<id>.runs-on` in every form: a label, a
 list of labels, or a `group`/`labels` object. Every label must be on the list,
