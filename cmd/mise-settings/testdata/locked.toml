@@ -1,0 +1,11 @@
+[settings]
+locked = true
+
+[tools]
+go = "1.27.2"
+
+[tasks.build]
+run = "go build ./..."
+
+[tasks."lint:go"]
+run = "golangci-lint run"

@@ -19,9 +19,17 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`no-latest-runners`](#no-latest-runners): pin runner labels instead of `*-latest`
     - [`require-timeouts`](#require-timeouts): require `timeout-minutes` on jobs (and steps)
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
+    - [`allowed-runners`](#allowed-runners): allow only the runner labels you list
+    - [`require-gate-job`](#require-gate-job): the gate job needs every other job and runs when one fails
+    - [`workflow-defaults`](#workflow-defaults): opt-in defaults for pull request workflows (permissions, concurrency, trigger types)
+    - [`consistent-action-refs`](#consistent-action-refs): one version per action across the repository
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
+  - [pre-commit config](#pre-commit-config)
+    - [`require-hooks`](#require-hooks): require hooks in `.pre-commit-config.yaml`, from layered presets
+  - [mise](#mise)
+    - [`mise-settings`](#mise-settings): opt-in checks on `mise.toml` (locked tools, required tasks, forbidden files)
   - [Git](#git)
     - [`verify-commits`](#verify-commits): fail a push that sends an unsigned commit (pre-push)
 - [Development](#development)
@@ -40,6 +48,17 @@ repos:
       - id: require-timeouts
       - id: require-runner-arch
         args: [--arch=arm64]
+      - id: allowed-runners
+        args: ["--allow=ubuntu-24.04,ubuntu-24.04-arm"]
+      - id: require-gate-job
+        args: [--job=ci]
+      - id: workflow-defaults
+        args: [--empty-permissions, --concurrency]
+      - id: consistent-action-refs
+      - id: require-hooks
+        args: ["--preset=base,github-actions,go"]
+      - id: mise-settings
+        args: [--locked]
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -57,7 +76,8 @@ installed.
 
 ### GitHub Actions
 
-These hooks check workflow files in `.github/workflows/`.
+These hooks check workflow files in `.github/workflows/`
+(`consistent-action-refs` also reads composite actions in `.github/actions/`).
 
 Runner labels are compared without regard to case, as
 [GitHub does](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/apply-labels).
@@ -65,7 +85,8 @@ Runner labels are compared without regard to case, as
 All of them follow [YAML anchors and aliases](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)
 (`&name` / `*name`), which GitHub Actions supports, wherever a value can be
 one: a reused job (`alt-test: *base_job`), `runs-on`, its labels, `steps`, a
-step, or `timeout-minutes`. A finding about an aliased value is reported where
+step, `timeout-minutes`, `needs`, `uses`, `on` and its triggers, `permissions`
+or `concurrency`. A finding about an aliased value is reported where
 it is used: the job's key for a reused job, otherwise the alias's line. An
 allow marker on the anchored value covers every use of it; one on an alias's
 line covers that use only. Merge keys (`<<: *name`) are not followed: GitHub
@@ -268,6 +289,268 @@ Some jobs have to stay on another architecture, such as one that builds
 
 - Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
 
+#### `allowed-runners`
+
+Fails when a workflow job runs on a runner label, or in a runner group, that
+you haven't allowed. It keeps a repository on the runner images it chose: a
+job can't move to a newer image, the other CPU architecture or a larger runner
+unless the label is added to the list on purpose. It complements
+[`no-latest-runners`](#no-latest-runners), which only rejects floating labels.
+
+`--allow` is required, and takes a comma-separated list of runner labels and
+group names. It can be given more than once, and the lists add up.
+
+```yaml
+    hooks:
+      - id: allowed-runners
+        args: ["--allow=ubuntu-24.04-arm,ubuntu-24.04"]
+```
+
+It parses each workflow and reads `jobs.<id>.runs-on` in every form: a label, a
+list of labels, or a `group`/`labels` object. Every label must be on the list,
+and so must the group name. For a self-hosted runner that means listing
+`self-hosted` and each of its other labels.
+
+Jobs that call a reusable workflow (`jobs.<id>.uses`) have no `runs-on`, so
+they are skipped; the called workflow's own jobs are checked where it lives.
+
+Labels and group names set through an expression
+(`runs-on: ${{ matrix.os }}`) can't be resolved, so they get a
+[warning](#warnings).
+
+Failure output
+
+```
+.github/workflows/ci.yml:12: job "build" runs on "ubuntu-22.04", not an allowed label
+.github/workflows/ci.yml:20: job "bench" runs on group "big-runners", not an allowed group
+```
+
+On failure, the hook prints the allowed list.
+
+##### Exclusions
+
+- One job: put `# allowed-runners: allow` on its `runs-on` line (or on a list
+  item's or the `group` line).
+
+  ```yaml
+  runs-on: macos-15 # allowed-runners: allow
+  ```
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
+
+#### `require-gate-job`
+
+Fails when a pull request workflow's gate job doesn't need every other job. A
+gate is the one aggregating check that a branch ruleset requires, so the
+ruleset doesn't have to list each job by name. A job left out of the gate's
+`needs` never blocks a merge: the ruleset waits only for the gate, and the gate
+doesn't wait for that job.
+
+`--job` names the gate and is required:
+
+```yaml
+    hooks:
+      - id: require-gate-job
+        args: [--job=ci]
+```
+
+```yaml
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  test:
+    runs-on: ubuntu-24.04
+  ci:
+    runs-on: ubuntu-24.04
+    needs: [lint, test]
+    if: ${{ !cancelled() }}
+    steps:
+      - run: exit 1
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+```
+
+Only workflows triggered by `pull_request` or `pull_request_target` are
+checked; `on:` can be an event, a list of events or a mapping. In each one:
+
+- The gate job must exist.
+- Its `needs` must list every other job. Jobs that wait for the gate
+  themselves, directly or through other jobs, are left out: needing them would
+  be a cycle.
+- Its `if:` must contain `always()` or `!cancelled()` (spaces ignored). Without
+  one, GitHub skips the gate when a job it needs fails, and
+  [a skipped job reports success](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions),
+  so the pull request can merge.
+
+A `needs` entry that names no job is left to
+[actionlint](https://github.com/rhysd/actionlint). A `needs` set through an
+expression can't be resolved, so it gets a [warning](#warnings). On the gate,
+any job might be in it, so the other jobs aren't checked against it.
+
+Failure output
+
+```
+.github/workflows/ci.yml:3: no "ci" gate job
+.github/workflows/ci.yml:12: job "build" is not in "ci" needs
+.github/workflows/ci.yml:15: gate "ci" does not run when a needed job fails; add if: always() or !cancelled()
+```
+
+##### Jobs after the gate
+
+Some jobs should run only once the gate passes, such as a deploy preview or a
+release. Name them in `--after-gate` (comma-separated, or the flag repeated),
+and each one the workflow has must list the gate in its `needs`:
+
+```yaml
+    hooks:
+      - id: require-gate-job
+        args: [--job=ci, "--after-gate=deploy-preview,release"]
+```
+
+Quote it: in a YAML flow list, a bare comma starts the next argument.
+
+```
+.github/workflows/ci.yml:20: job "release" does not wait for "ci"
+```
+
+A listed job that a workflow doesn't have is ignored.
+
+##### Exclusions
+
+- One job: put `# require-gate-job: allow` on its key line. It no longer has to
+  be in the gate's `needs` or, if it's in `--after-gate`, to wait for the gate.
+
+  ```yaml
+  jobs:
+    benchmark: # require-gate-job: allow
+      runs-on: ubuntu-24.04
+  ```
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
+
+#### `workflow-defaults`
+
+Fails when a pull request workflow is missing a workflow-level default that you
+opt into. Each check has its own flag, and at least one is required:
+
+```yaml
+    hooks:
+      - id: workflow-defaults
+        args: [--empty-permissions, --concurrency, "--pr-types=opened,synchronize,reopened,ready_for_review"]
+```
+
+Quote a flag that holds commas: in a YAML flow list, a bare comma starts the
+next argument.
+
+Only workflows triggered by `pull_request` or `pull_request_target` are
+checked; `on:` can be an event, a list of events or a mapping.
+
+| Flag | Requires | Why |
+| --- | --- | --- |
+| `--empty-permissions` | top-level `permissions: {}` | The `GITHUB_TOKEN` gets no scopes by default, so each job grants only what it needs in its own `permissions`. |
+| `--concurrency` | top-level `concurrency` with `cancel-in-progress: true` | A new push cancels the run still going for the same group instead of both running to the end. A `concurrency` that is only a group name doesn't cancel anything. |
+| `--pr-types=type,...` | every listed type under `types` on the `pull_request` and `pull_request_target` triggers | Without `types`, GitHub runs those triggers only on `opened`, `synchronize` and `reopened`, so a workflow that should react to `ready_for_review` or `labeled` doesn't. |
+
+`--pr-types` takes a comma-separated list, or the flag repeated. A trigger with
+no `types` is checked against GitHub's default.
+
+A `cancel-in-progress` set through an expression
+(`cancel-in-progress: ${{ github.event_name == 'pull_request' }}`) can't be
+resolved, so it gets a [warning](#warnings).
+
+Failure output
+
+```
+.github/workflows/ci.yml:1: top-level permissions is not {}
+.github/workflows/ci.yml:8: top-level concurrency does not set cancel-in-progress: true
+.github/workflows/ci.yml:4: pull_request types do not include ready_for_review
+.github/workflows/lint.yml:1: no top-level concurrency
+.github/workflows/lint.yml:3: pull_request has no types, so GitHub's default (opened, synchronize, reopened) does not include ready_for_review
+```
+
+A finding about a key the workflow doesn't have is reported on line 1.
+
+##### Exclusions
+
+- One check: put `# workflow-defaults: allow` on the `permissions:`,
+  `concurrency:`, `pull_request:` or `pull_request_target:` line.
+
+  ```yaml
+  on:
+    pull_request_target: # workflow-defaults: allow
+      types: [labeled]
+  permissions: # workflow-defaults: allow
+    contents: read
+    pull-requests: write
+  ```
+
+- One file: put `# workflow-defaults: allow` on its `on:` line.
+
+  ```yaml
+  on: # workflow-defaults: allow
+    pull_request:
+  ```
+
+- Whole files by name: add `exclude:` to the hook in your
+  `.pre-commit-config.yaml`.
+
+#### `consistent-action-refs`
+
+Fails when one action is used at more than one version across the repository,
+such as `actions/checkout@v4` in one workflow and `actions/checkout@v5` in
+another. Workflows drift that way when an action is bumped in one file and not
+the rest, so two pipelines quietly run different code for the same step.
+
+```yaml
+    hooks:
+      - id: consistent-action-refs
+```
+
+It reads every `uses:` in the repository's workflows (`.github/workflows/`) and
+composite actions (`.github/actions/**/action.yml`), on every commit, whatever
+the commit changed. A bump in one workflow is then compared with the workflows
+the commit doesn't touch, which is how drift usually starts:
+
+- `jobs.<id>.steps[*].uses`
+- `jobs.<id>.uses` (reusable workflow calls)
+- `runs.steps[*].uses` in an `action.yml`
+
+The action is everything before `@`, compared without regard to case, as GitHub
+does; the version is everything after it (a tag, branch or commit SHA),
+compared exactly. These are skipped, since they have no version to compare:
+local actions and workflows (`./...`), Docker images (`docker://...`), actions in
+the same repository (`$/...`), and a `uses:` with no `@`.
+
+A `uses:` set through an expression can't be resolved (GitHub doesn't resolve
+one there either), so it gets a [warning](#warnings).
+
+Failure output
+
+```
+.github/workflows/ci.yml:14: actions/checkout@v4 also used at v5
+.github/workflows/release.yml:9: actions/checkout@v5 also used at v4
+```
+
+Every use of a drifted action is reported, with the other versions in use.
+
+##### Exclusions
+
+- One use: put `# consistent-action-refs: allow` on its `uses:` line. It is
+  left out of the comparison entirely, so it neither fails nor makes other
+  uses fail.
+
+  ```yaml
+  - uses: actions/checkout@v3 # consistent-action-refs: allow
+  ```
+
+- A repository that is itself an action keeps its `action.yml` at the root;
+  pass it as an argument to compare it too:
+
+  ```yaml
+      hooks:
+        - id: consistent-action-refs
+          args: [action.yml]
+  ```
+
 #### Workflow lockfile (`gh-actions-lock`)
 
 These hooks wrap GitHub's [`gh-actions-lock`](https://github.com/github/gh-actions-lock)
@@ -374,6 +657,151 @@ comment; Go resolves a tagged commit to that version:
 Renovate doesn't bump an override, and a repo that keeps one drifts from the
 version every other repo runs, so remove it once this repository's pin catches
 up.
+
+### pre-commit config
+
+#### `require-hooks`
+
+Fails when a `.pre-commit-config.yaml` is missing hooks the repository is meant
+to run. A config drifts: a hook gets dropped in a merge, or a new repository
+starts from an old config. This hook keeps the list of hooks a kind of
+repository needs in one place, and checks every config against it.
+
+Say what is required with presets, hook ids, or both. At least one of
+`--preset` and `--ids` is required.
+
+```yaml
+    hooks:
+      - id: require-hooks
+        args: ["--preset=base,github-actions,go"]
+```
+
+- `--preset=name,...`: the presets' requirements combine, in order.
+- `--ids=id,...`: more hooks the config must have, each its own requirement.
+- `--skip=id,...`: drops every requirement that names one of these hook ids.
+
+Each flag takes a comma-separated list and can be repeated. Quote a list inside
+`args: [...]`, as above: YAML splits an unquoted value at each comma there. A
+requirement asked for twice, by two presets or a preset and `--ids`, is checked
+once.
+
+A hook counts wherever the config declares it: a remote repo, `local`,
+`builtin` or `meta`, at any stage. Only its `id` is compared, so a hook declared
+under a `local` repo with the same id as the upstream hook counts. YAML anchors
+and aliases are followed.
+
+##### Presets
+
+A preset requirement can list alternatives (shown as `a | b`): any one of them
+satisfies it. Most ids are the ones the upstream projects publish, including
+their `-docker` and `-system` variants; a few (`gofmt`, `goimports`,
+`govulncheck`, `tflint`) are the usual ids of a local hook for a tool with no
+upstream one.
+
+| Preset | Requires |
+| --- | --- |
+| `base` | `gitleaks` \| `gitleaks-docker` \| `gitleaks-system` \| `trufflehog` \| `detect-secrets`; `detect-private-key`; `check-merge-conflict`; `end-of-file-fixer`; `trailing-whitespace` |
+| `github-actions` | `actionlint` \| `actionlint-docker` \| `actionlint-system`; `zizmor`; `no-latest-runners`; `require-timeouts`; `gh-actions-lock-verify-local` |
+| `conventional-commits` | `conventional-pre-commit` \| `commitizen` \| `commitlint` |
+| `signed-commits` | `verify-commits` |
+| `go` | `gofmt` \| `gofumpt` \| `goimports` \| `go-fmt` \| `golangci-lint-fmt`; `golangci-lint` \| `go-vet` \| `go-vet-mod` \| `go-staticcheck-mod`; `go-mod-tidy` \| `go-mod-tidy-repo`; `govulncheck` |
+| `python` | `ruff-check` \| `ruff`; `ruff-format`; `mypy` \| `pyright` \| `basedpyright` \| `ty` |
+| `shell` | `shellcheck` |
+| `iac` | `terraform_fmt` \| `tofu_fmt` \| `terraform_validate` \| `tofu_validate` \| `cfn-lint`; `terraform_tflint` \| `tofu_tflint` \| `tflint` \| `terraform_checkov` \| `checkov` \| `terraform_trivy` \| `trivy` \| `cfn-lint` |
+| `containers` | `hadolint` \| `hadolint-docker` |
+
+The presets live in [`cmd/require-hooks/presets.yaml`](cmd/require-hooks/presets.yaml),
+built into the hook. An unknown preset fails with the list of known ones.
+
+Failure output
+
+```
+.pre-commit-config.yaml: missing one of "gitleaks", "gitleaks-docker", "gitleaks-system", "trufflehog", "detect-secrets" (preset base)
+.pre-commit-config.yaml: missing hook "govulncheck" (preset go)
+.pre-commit-config.yaml: missing hook "check-yaml" (--ids)
+```
+
+A missing hook has no line in the file, so these lines give the path only.
+
+##### Exclusions
+
+There is no allow marker: a missing hook has no line to put one on.
+
+- One requirement: pass its hook id, or any of its alternatives, to `--skip`.
+
+  ```yaml
+        args: ["--preset=base,go", --skip=govulncheck]
+  ```
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`,
+  for example to leave a nested config in a vendored directory alone.
+
+##### Limits
+
+- The hook runs when `.pre-commit-config.yaml` changes. A new release of this
+  repository can add to a preset, so run it in CI with `--all-files` too.
+- It checks that a hook is declared, not that it runs: a hook in the `manual`
+  stage, or one that a `files` pattern never matches, still counts.
+
+### mise
+
+#### `mise-settings`
+
+Checks that a `mise.toml` (or `.mise.toml`) follows the repository's
+conventions. Each check is opt-in through a flag, and at least one is required.
+
+```yaml
+    hooks:
+      - id: mise-settings
+        args: [--locked, "--tasks=lint,test", "--forbid=Makefile,Taskfile.yml"]
+```
+
+- `--locked`: `[settings] locked = true` is set, and the lockfile exists beside
+  the config: `mise.lock` for `mise.toml`, `.mise.lock` for `.mise.toml`. Each
+  missing part is its own finding. A locked config installs only what the
+  lockfile records, so every machine and CI run gets the same tool versions.
+- `--tasks=name,...`: each task is defined. A task counts when the config has a
+  `[tasks.<name>]` table (`[tasks."lint:go"]` for a name with a colon), an
+  entry in a `[tasks]` table (`name = "cmd"` or an inline table), or when it is
+  an executable file task beside the config, in any of mise's default task
+  directories: `mise-tasks/`, `.mise-tasks/`, `mise/tasks/`, `.mise/tasks/` or
+  `.config/mise/tasks/`. A task `a:b` is the file `a/b`. Use this to keep the
+  task names CI and other tooling call the same across repositories.
+- `--forbid=file,...`: none of these files exists beside the config, such as a
+  `Makefile` or `Taskfile.yml` the repository has replaced with mise tasks.
+
+`--tasks` and `--forbid` take comma-separated lists and can be repeated. Quote a
+list inside `args: [...]`, as above: YAML splits an unquoted value at each comma
+there.
+
+Failure output
+
+```
+mise.toml: [settings] locked is not true
+mise.toml: lockfile mise.lock is missing
+mise.toml: task "lint" is not defined
+mise.toml: forbidden file "Taskfile.yml" exists
+```
+
+These are about the file as a whole, so the lines give the path only. A
+`mise.toml` that isn't valid TOML fails with the parser's error.
+
+##### Exclusions
+
+There is no allow marker: each check is opt-in, so leave out the flag, or the
+task or file name, that doesn't apply.
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`,
+  for example for a `mise.toml` in a test fixture.
+
+##### Limits
+
+- The hook runs when a `mise.toml` changes. Deleting the lockfile or a file
+  task, or adding a forbidden file, doesn't run it, so run it in CI with
+  `--all-files` too.
+- It reads one config file. Tasks defined in another config (such as
+  `mise.local.toml`), in files listed under `[task_config] includes`, or in
+  task directories other than mise's defaults don't count.
 
 ### Git
 

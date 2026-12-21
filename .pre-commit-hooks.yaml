@@ -19,6 +19,37 @@
   language: golang
   verbose: true # a passing hook's warnings are hidden otherwise
   files: ^\.github/workflows/.*\.ya?ml$
+- id: allowed-runners
+  name: allowed runner labels
+  description: Fail on GitHub Actions jobs that run on a runner label or group not in the allow list. Pass --allow=label,label,...
+  entry: allowed-runners
+  language: golang
+  verbose: true # a passing hook's warnings are hidden otherwise
+  files: ^\.github/workflows/.*\.ya?ml$
+- id: require-gate-job
+  name: gate job needs every job
+  description: Fail when a pull request workflow's gate job (the one check a branch ruleset requires) doesn't need every other job, or doesn't run when one fails. Pass --job=<gate>.
+  entry: require-gate-job
+  language: golang
+  verbose: true # a passing hook's warnings are hidden otherwise
+  files: ^\.github/workflows/.*\.ya?ml$
+- id: workflow-defaults
+  name: pull request workflow defaults
+  description: Opt-in workflow-level defaults for pull request workflows. Pass at least one of --empty-permissions, --concurrency or --pr-types=type,...
+  entry: workflow-defaults
+  language: golang
+  verbose: true # a passing hook's warnings are hidden otherwise
+  files: ^\.github/workflows/.*\.ya?ml$
+- id: consistent-action-refs
+  name: one version per action
+  description: Fail when a GitHub Actions action or reusable workflow is used at more than one version across the repository's workflows and composite actions.
+  entry: consistent-action-refs
+  language: golang
+  verbose: true # a passing hook's warnings are hidden otherwise
+  # On every commit, reading .github itself: with a file filter, a commit that
+  # bumps an action in one workflow would never be compared with the rest.
+  always_run: true
+  pass_filenames: false
 # gh-actions-lock is a Go module, so prek and pre-commit build it with `go
 # install` at the pinned version (the Go checksum database rejects a moved
 # tag). renovate.json bumps it through the `# renovate:` comment.
@@ -45,6 +76,18 @@
   stages: [manual]
   always_run: true
   pass_filenames: false
+- id: require-hooks
+  name: require pre-commit hooks
+  description: Fail when .pre-commit-config.yaml is missing hooks you require, from layered presets (--preset=base,go,...) and hook ids (--ids=...). --skip drops a requirement.
+  entry: require-hooks
+  language: golang
+  files: (^|/)\.pre-commit-config\.ya?ml$
+- id: mise-settings
+  name: mise.toml conventions
+  description: Opt-in checks on mise.toml. --locked requires [settings] locked = true and a lockfile, --tasks=... requires tasks, --forbid=... fails on files such as a Makefile beside it.
+  entry: mise-settings
+  language: golang
+  files: (^|/)\.?mise\.toml$
 # Pre-push signature gate: committing unsigned stays possible, pushing it
 # doesn't. Only commits no remote-tracking ref has are checked.
 - id: verify-commits

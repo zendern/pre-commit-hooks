@@ -1,0 +1,18 @@
+on: pull_request
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    needs: &gate ci
+  test:
+    runs-on: ubuntu-24.04
+    needs: *gate
+  build: &build
+    runs-on: ubuntu-24.04
+  ci:
+    runs-on: ubuntu-24.04
+    needs: &all [build]
+    if: always()
+  ci-copy:
+    runs-on: ubuntu-24.04
+    needs: *all
+  alt-build: *build

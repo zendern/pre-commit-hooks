@@ -1,0 +1,8 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@${{ inputs.ref }}
+      - uses: ${{ inputs.action }} # consistent-action-refs: allow
+  b:
+    uses: ${{ inputs.workflow }}

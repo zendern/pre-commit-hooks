@@ -1,0 +1,4 @@
+[tasks]
+test = "go test ./..."
+fmt = { run = "gofmt -l ." }
+"ci:all" = ["mise run test", "mise run fmt"]

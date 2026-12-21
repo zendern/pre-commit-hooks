@@ -1,0 +1,64 @@
+# Presets for require-hooks, embedded in the binary. Each preset is a list of
+# requirements. A requirement is a hook id, or a list of alternative hook ids of
+# which any one satisfies it. Most ids are the ones the upstream projects publish
+# in their .pre-commit-hooks.yaml, including their -docker and -system variants;
+# a few (gofmt, goimports, govulncheck, tflint) are the usual ids of a local
+# hook for a tool with no upstream one. Keep presets generic: they ship in a
+# public hook.
+#
+# main_test.go checks this file: every preset has requirements, no requirement is
+# an empty list or repeats an id, and no requirement's ids are a subset of
+# another's in the same preset (that one would be redundant).
+
+# Every repository: a secret scanner, and basic file hygiene from
+# github.com/pre-commit/pre-commit-hooks.
+base:
+  - [gitleaks, gitleaks-docker, gitleaks-system, trufflehog, detect-secrets]
+  - detect-private-key
+  - check-merge-conflict
+  - end-of-file-fixer
+  - trailing-whitespace
+
+# Repositories with GitHub Actions workflows.
+github-actions:
+  - [actionlint, actionlint-docker, actionlint-system]
+  - zizmor
+  - no-latest-runners
+  - require-timeouts
+  - gh-actions-lock-verify-local
+
+# Commit messages in the Conventional Commits format (commit-msg stage).
+conventional-commits:
+  - [conventional-pre-commit, commitizen, commitlint]
+
+# Signed commits before push.
+signed-commits:
+  - verify-commits
+
+# Go modules: a formatter, a linter, go.mod kept tidy, and a vulnerability scan.
+go:
+  - [gofmt, gofumpt, goimports, go-fmt, golangci-lint-fmt]
+  - [golangci-lint, go-vet, go-vet-mod, go-staticcheck-mod]
+  - [go-mod-tidy, go-mod-tidy-repo]
+  - govulncheck
+
+# Python: Ruff lint and format, and a type checker.
+python:
+  - [ruff-check, ruff]
+  - ruff-format
+  - [mypy, pyright, basedpyright, ty]
+
+# Shell scripts.
+shell:
+  - shellcheck
+
+# Infrastructure as code (Terraform, OpenTofu, CloudFormation): a format or
+# validate check, and a linter or scanner. cfn-lint covers both for
+# CloudFormation.
+iac:
+  - [terraform_fmt, tofu_fmt, terraform_validate, tofu_validate, cfn-lint]
+  - [terraform_tflint, tofu_tflint, tflint, terraform_checkov, checkov, terraform_trivy, trivy, cfn-lint]
+
+# Dockerfiles.
+containers:
+  - [hadolint, hadolint-docker]

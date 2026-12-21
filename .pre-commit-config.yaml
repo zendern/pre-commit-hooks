@@ -80,6 +80,30 @@ repos:
         entry: go run ./cmd/require-runner-arch --arch=arm64
         language: system
         files: ^\.github/workflows/.*\.ya?ml$
+      - id: allowed-runners
+        name: allowed-runners (this checkout)
+        entry: go run ./cmd/allowed-runners --allow=ubuntu-26.04-arm,ubuntu-slim
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+      # workflow-summary is the one check the branch ruleset requires.
+      # mutation.yml is its own workflow outside that gate, so it has none.
+      - id: require-gate-job
+        name: require-gate-job (this checkout)
+        entry: go run ./cmd/require-gate-job --job=workflow-summary --after-gate=release
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+        exclude: ^\.github/workflows/mutation\.yml$
+      - id: workflow-defaults
+        name: workflow-defaults (this checkout)
+        entry: go run ./cmd/workflow-defaults --empty-permissions --concurrency --pr-types=ready_for_review
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+      - id: consistent-action-refs
+        name: consistent-action-refs (this checkout)
+        entry: go run ./cmd/consistent-action-refs
+        language: system
+        always_run: true
+        pass_filenames: false
       # Commits here are signed; this stops an unsigned one from being pushed.
       # pre-push only, so `prek run --all-files` (CI) doesn't run it.
       - id: verify-commits
@@ -89,6 +113,16 @@ repos:
         stages: [pre-push]
         always_run: true
         pass_filenames: false
+      - id: require-hooks
+        name: require-hooks (this checkout)
+        entry: go run ./cmd/require-hooks --preset=go,conventional-commits,signed-commits
+        language: system
+        files: ^\.pre-commit-config\.yaml$
+      - id: mise-settings
+        name: mise-settings (this checkout)
+        entry: go run ./cmd/mise-settings --locked --tasks=setup,check,all-tests,lint --forbid=Taskfile.yml,Makefile
+        language: system
+        files: ^mise\.toml$
       # The manifest is what every consuming repo installs from, so a bad
       # entry or language breaks them all.
       - id: validate-manifest

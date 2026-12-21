@@ -1,0 +1,17 @@
+env:
+  CHECKOUT: &checkout actions/checkout@v4
+jobs:
+  a: &base
+    runs-on: ubuntu-24.04
+    steps: &steps
+      - &setup
+        uses: actions/setup-go@v5
+      - uses: *checkout
+  b: *base
+  c:
+    runs-on: ubuntu-24.04
+    steps: *steps
+  d:
+    runs-on: ubuntu-24.04
+    steps:
+      - *setup

@@ -1,0 +1,7 @@
+jobs:
+  a:
+    runs-on: ${{ matrix.os }} # allowed-runners: allow
+  b:
+    runs-on:
+      - self-hosted
+      - ${{ matrix.os }} # allowed-runners: allow

@@ -1,0 +1,13 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+  b:
+    runs-on: [self-hosted, ubuntu-24.04-arm]
+  c:
+    runs-on:
+      group: big
+      labels: [ubuntu-24.04]
+  d:
+    uses: ./.github/workflows/ci.yml
+  e:
+    runs-on: Ubuntu-24.04-ARM
