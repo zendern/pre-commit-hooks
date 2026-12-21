@@ -22,6 +22,7 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`workflow-defaults`](#workflow-defaults): opt-in defaults for pull request workflows (permissions, concurrency, trigger types)
     - [`consistent-action-refs`](#consistent-action-refs): one version per action across the repository
     - [`allowed-runners`](#allowed-runners): allow only the runner labels you list
+    - [`require-gate-job`](#require-gate-job): the gate job needs every other job and runs when one fails
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
@@ -48,6 +49,8 @@ repos:
       - id: consistent-action-refs
       - id: allowed-runners
         args: ["--allow=ubuntu-26.04-arm,ubuntu-slim"]
+      - id: require-gate-job
+        args: [--job=ci]
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -430,6 +433,53 @@ they are skipped; the called workflow's own jobs are checked where it lives.
 Labels and group names set through an expression
 (`runs-on: ${{ matrix.os }}`) can't be resolved, so they get a
 [warning](#warnings).
+#### `require-gate-job`
+
+Fails when a pull request workflow's gate job doesn't need every other job. A
+gate is the one aggregating check that a branch ruleset requires, so the
+ruleset doesn't have to list each job by name. A job left out of the gate's
+`needs` never blocks a merge: the ruleset waits only for the gate, and the gate
+doesn't wait for that job.
+
+`--job` names the gate and is required:
+
+```yaml
+    hooks:
+      - id: require-gate-job
+        args: [--job=ci]
+```
+
+```yaml
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  test:
+    runs-on: ubuntu-24.04
+  ci:
+    runs-on: ubuntu-24.04
+    needs: [lint, test]
+    if: ${{ !cancelled() }}
+    steps:
+      - run: exit 1
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+```
+
+Only workflows triggered by `pull_request` or `pull_request_target` are
+checked; `on:` can be an event, a list of events or a mapping. In each one:
+
+- The gate job must exist.
+- Its `needs` must list every other job. Jobs that wait for the gate
+  themselves, directly or through other jobs, are left out: needing them would
+  be a cycle.
+- Its `if:` must contain `always()` or `!cancelled()` (spaces ignored). Without
+  one, GitHub skips the gate when a job it needs fails, and
+  [a skipped job reports success](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions),
+  so the pull request can merge.
+
+A `needs` entry that names no job is left to
+[actionlint](https://github.com/rhysd/actionlint). A `needs` set through an
+expression can't be resolved, so it gets a [warning](#warnings). On the gate,
+any job might be in it, so the other jobs aren't checked against it.
 #### Workflow lockfile (`gh-actions-lock`)
 
 These hooks wrap GitHub's [`gh-actions-lock`](https://github.com/github/gh-actions-lock)

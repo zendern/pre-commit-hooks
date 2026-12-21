@@ -96,6 +96,14 @@ repos:
         entry: go run ./cmd/allowed-runners --allow=ubuntu-26.04-arm,ubuntu-slim
         language: system
         files: ^\.github/workflows/.*\.ya?ml$
+      # workflow-summary is the one check the branch ruleset requires.
+      # mutation.yml is its own workflow outside that gate, so it has none.
+      - id: require-gate-job
+        name: require-gate-job (this checkout)
+        entry: go run ./cmd/require-gate-job --job=workflow-summary --after-gate=release
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+        exclude: ^\.github/workflows/mutation\.yml$
       # Commits here are signed; this stops an unsigned one from being pushed.
       # pre-push only, so `prek run --all-files` (CI) doesn't run it.
       - id: verify-commits
