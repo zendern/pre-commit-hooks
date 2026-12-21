@@ -1,0 +1,8 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: "actions/checkout@v4 # pinned"
+      - uses: 'actions/setup-go@ v5'
+      - uses: actions/cache@
+      - uses: "@v1"
