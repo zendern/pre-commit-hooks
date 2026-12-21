@@ -26,7 +26,7 @@ gh = "2.106.0"
 "go:github.com/go-gremlins/gremlins/cmd/gremlins" = "v0.6.0"
 # svu picks the next release version from the Conventional Commits since the
 # last tag (next-version below).
-"go:github.com/caarlos0/svu/v3" = "v3.4.1"
+"go:github.com/caarlos0/svu/v3" = "v3.4.4"
 # gotestsum lists every test that ran (test, cover), not one line per package.
 "go:gotest.tools/gotestsum" = "v1.13.0"
 

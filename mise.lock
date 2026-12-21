@@ -177,9 +177,9 @@ checksum = "sha256:1314008898bd40df77af4b014f777f08873dbdfbcd3d92308728ee03304fe
 url = "https://dl.google.com/go/go1.27.2.windows-amd64.zip"
 
 [[tools."go:github.com/caarlos0/svu/v3"]]
-version = "3.4.1"
+version = "3.4.4"
 backend = "go:github.com/caarlos0/svu/v3"
-specifiers = ["v3.4.1"]
+specifiers = ["v3.4.4"]
 
 [[tools."go:github.com/go-gremlins/gremlins/cmd/gremlins"]]
 version = "0.6.0"
