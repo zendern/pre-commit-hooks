@@ -1,0 +1,17 @@
+on: pull_request
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  ci:
+    runs-on: ubuntu-24.04
+    needs: lint
+    if: always()
+  dynamic:
+    runs-on: ubuntu-24.04
+    needs: ${{ fromJSON(vars.NEEDS) }}
+  after-dynamic:
+    runs-on: ubuntu-24.04
+    needs: [lint, dynamic]
+  plain:
+    runs-on: ubuntu-24.04
+    needs: lint

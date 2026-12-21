@@ -19,6 +19,7 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`no-latest-runners`](#no-latest-runners): pin runner labels instead of `*-latest`
     - [`require-timeouts`](#require-timeouts): require `timeout-minutes` on jobs (and steps)
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
+    - [`require-gate-job`](#require-gate-job): the gate job needs every other job and runs when one fails
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
@@ -40,6 +41,8 @@ repos:
       - id: require-timeouts
       - id: require-runner-arch
         args: [--arch=arm64]
+      - id: require-gate-job
+        args: [--job=ci]
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -264,6 +267,95 @@ Some jobs have to stay on another architecture, such as one that builds
 
   ```yaml
   runs-on: ubuntu-24.04 # require-runner-arch: allow
+  ```
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
+
+#### `require-gate-job`
+
+Fails when a pull request workflow's gate job doesn't need every other job. A
+gate is the one aggregating check that a branch ruleset requires, so the
+ruleset doesn't have to list each job by name. A job left out of the gate's
+`needs` never blocks a merge: the ruleset waits only for the gate, and the gate
+doesn't wait for that job.
+
+`--job` names the gate and is required:
+
+```yaml
+    hooks:
+      - id: require-gate-job
+        args: [--job=ci]
+```
+
+```yaml
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  test:
+    runs-on: ubuntu-24.04
+  ci:
+    runs-on: ubuntu-24.04
+    needs: [lint, test]
+    if: ${{ !cancelled() }}
+    steps:
+      - run: exit 1
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+```
+
+Only workflows triggered by `pull_request` or `pull_request_target` are
+checked; `on:` can be an event, a list of events or a mapping. In each one:
+
+- The gate job must exist.
+- Its `needs` must list every other job. Jobs that wait for the gate
+  themselves, directly or through other jobs, are left out: needing them would
+  be a cycle.
+- Its `if:` must contain `always()` or `!cancelled()` (spaces ignored). Without
+  one, GitHub skips the gate when a job it needs fails, and
+  [a skipped job reports success](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions),
+  so the pull request can merge.
+
+A `needs` entry that names no job is left to
+[actionlint](https://github.com/rhysd/actionlint). A `needs` set through an
+expression can't be resolved, so it gets a [warning](#warnings). On the gate,
+any job might be in it, so the other jobs aren't checked against it.
+
+Failure output
+
+```
+.github/workflows/ci.yml:3: no "ci" gate job
+.github/workflows/ci.yml:12: job "build" is not in "ci" needs
+.github/workflows/ci.yml:15: gate "ci" does not run when a needed job fails; add if: always() or !cancelled()
+```
+
+##### Jobs after the gate
+
+Some jobs should run only once the gate passes, such as a deploy preview or a
+release. Name them in `--after-gate` (comma-separated, or the flag repeated),
+and each one the workflow has must list the gate in its `needs`:
+
+```yaml
+    hooks:
+      - id: require-gate-job
+        args: [--job=ci, "--after-gate=deploy-preview,release"]
+```
+
+Quote it: in a YAML flow list, a bare comma starts the next argument.
+
+```
+.github/workflows/ci.yml:20: job "release" does not wait for "ci"
+```
+
+A listed job that a workflow doesn't have is ignored.
+
+##### Exclusions
+
+- One job: put `# require-gate-job: allow` on its key line. It no longer has to
+  be in the gate's `needs` or, if it's in `--after-gate`, to wait for the gate.
+
+  ```yaml
+  jobs:
+    benchmark: # require-gate-job: allow
+      runs-on: ubuntu-24.04
   ```
 
 - Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.

@@ -1,0 +1,16 @@
+on: pull_request
+env:
+  MORE: &more ${{ vars.MORE }}
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  dyn: &dyn
+    runs-on: ubuntu-24.04
+    needs: *more
+  alt-dyn: *dyn
+  ci:
+    runs-on: ubuntu-24.04
+    if: always()
+    needs:
+      - lint
+      - *more
