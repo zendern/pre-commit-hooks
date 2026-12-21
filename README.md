@@ -443,6 +443,20 @@ use `checkov_diff`.
 The presets live in [`cmd/require-hooks/presets.yaml`](cmd/require-hooks/presets.yaml),
 built into the hook. An unknown preset fails with the list of known ones.
 
+There is no Pulumi or CDK preset. Neither tool publishes a pre-commit hook, and
+their real checks run while the program runs (`pulumi preview`, `cdk synth`),
+which a preset of hook ids can't require. Use the preset for the language the
+program is written in (`go`, `python`, ...), and run the rest in CI:
+
+- Pulumi: policy packs with `pulumi preview --policy-pack <dir>`, which works
+  with any backend, including a self-managed one, and unit tests with mocks.
+- CDK: [cdk-nag](https://github.com/cdklabs/cdk-nag), or a synth-time policy
+  validation plugin such as
+  [`@cdklabs/cdk-validator-cfnguard`](https://github.com/cdklabs/cdk-validator-cfnguard),
+  checked by running `cdk synth` in CI. For TypeScript,
+  [`eslint-plugin-awscdk`](https://github.com/ren-yamanashi/awscdk-lint) lints
+  the CDK code itself and runs in your `eslint` hook.
+
 Failure output
 
 ```
