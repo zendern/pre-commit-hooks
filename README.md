@@ -19,6 +19,7 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`no-latest-runners`](#no-latest-runners): pin runner labels instead of `*-latest`
     - [`require-timeouts`](#require-timeouts): require `timeout-minutes` on jobs (and steps)
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
+    - [`allowed-runners`](#allowed-runners): allow only the runner labels you list
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
@@ -40,6 +41,8 @@ repos:
       - id: require-timeouts
       - id: require-runner-arch
         args: [--arch=arm64]
+      - id: allowed-runners
+        args: ["--allow=ubuntu-24.04,ubuntu-24.04-arm"]
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -264,6 +267,55 @@ Some jobs have to stay on another architecture, such as one that builds
 
   ```yaml
   runs-on: ubuntu-24.04 # require-runner-arch: allow
+  ```
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
+
+#### `allowed-runners`
+
+Fails when a workflow job runs on a runner label, or in a runner group, that
+you haven't allowed. It keeps a repository on the runner images it chose: a
+job can't move to a newer image, the other CPU architecture or a larger runner
+unless the label is added to the list on purpose. It complements
+[`no-latest-runners`](#no-latest-runners), which only rejects floating labels.
+
+`--allow` is required, and takes a comma-separated list of runner labels and
+group names. It can be given more than once, and the lists add up.
+
+```yaml
+    hooks:
+      - id: allowed-runners
+        args: ["--allow=ubuntu-24.04-arm,ubuntu-24.04"]
+```
+
+It parses each workflow and reads `jobs.<id>.runs-on` in every form: a label, a
+list of labels, or a `group`/`labels` object. Every label must be on the list,
+and so must the group name. For a self-hosted runner that means listing
+`self-hosted` and each of its other labels.
+
+Jobs that call a reusable workflow (`jobs.<id>.uses`) have no `runs-on`, so
+they are skipped; the called workflow's own jobs are checked where it lives.
+
+Labels and group names set through an expression
+(`runs-on: ${{ matrix.os }}`) can't be resolved, so they get a
+[warning](#warnings).
+
+Failure output
+
+```
+.github/workflows/ci.yml:12: job "build" runs on "ubuntu-22.04", not an allowed label
+.github/workflows/ci.yml:20: job "bench" runs on group "big-runners", not an allowed group
+```
+
+On failure, the hook prints the allowed list.
+
+##### Exclusions
+
+- One job: put `# allowed-runners: allow` on its `runs-on` line (or on a list
+  item's or the `group` line).
+
+  ```yaml
+  runs-on: macos-15 # allowed-runners: allow
   ```
 
 - Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.

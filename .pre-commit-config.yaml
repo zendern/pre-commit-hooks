@@ -80,6 +80,11 @@ repos:
         entry: go run ./cmd/require-runner-arch --arch=arm64
         language: system
         files: ^\.github/workflows/.*\.ya?ml$
+      - id: allowed-runners
+        name: allowed-runners (this checkout)
+        entry: go run ./cmd/allowed-runners --allow=ubuntu-26.04-arm,ubuntu-slim
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
       # Commits here are signed; this stops an unsigned one from being pushed.
       # pre-push only, so `prek run --all-files` (CI) doesn't run it.
       - id: verify-commits
