@@ -292,9 +292,9 @@ group names. It can be given more than once, and the lists add up.
 ```
 
 Alongside [`require-runner-arch`](#require-runner-arch), a label of the other
-architecture passes this hook but still fails that one. `ubuntu-slim`, the
-single-CPU runner for light jobs, is x64 only, so with `--arch=arm64` put
-`# require-runner-arch: allow` on the `runs-on` line of each job that uses it.
+architecture passes this hook but still fails that one. `ubuntu-slim` is the
+exception: GitHub has no arm64 build of it, so `require-runner-arch` passes it
+under `--arch=arm64`.
 
 It parses each workflow and reads `jobs.<id>.runs-on` in every form: a label, a
 list of labels, or a `group`/`labels` object. Every label must be on the list,
