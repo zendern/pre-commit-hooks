@@ -85,6 +85,12 @@ repos:
         entry: go run ./cmd/allowed-runners --allow=ubuntu-26.04-arm,ubuntu-slim
         language: system
         files: ^\.github/workflows/.*\.ya?ml$
+      - id: consistent-action-refs
+        name: consistent-action-refs (this checkout)
+        entry: go run ./cmd/consistent-action-refs
+        language: system
+        always_run: true
+        pass_filenames: false
       # Commits here are signed; this stops an unsigned one from being pushed.
       # pre-push only, so `prek run --all-files` (CI) doesn't run it.
       - id: verify-commits
