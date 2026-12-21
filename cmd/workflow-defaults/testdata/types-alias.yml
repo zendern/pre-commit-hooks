@@ -1,0 +1,6 @@
+on:
+  pull_request: &pr
+    types:
+      - opened
+      - labeled
+  pull_request_target: *pr
