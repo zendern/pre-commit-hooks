@@ -1,0 +1,10 @@
+on: pull_request
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  ci:
+    runs-on: ubuntu-24.04
+    needs: [lint, "${{ fromJSON(vars.MORE) }}"]
+    if: always()
+  test:
+    runs-on: ubuntu-24.04

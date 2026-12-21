@@ -1,0 +1,24 @@
+on: pull_request
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  ci:
+    runs-on: ubuntu-24.04
+    needs: lint
+    if: always()
+  release:
+    runs-on: ubuntu-24.04
+    needs: [lint, ci]
+  publish:
+    runs-on: ubuntu-24.04
+    needs: lint
+  docs:
+    runs-on: ubuntu-24.04
+  preview: # require-gate-job: allow
+    runs-on: ubuntu-24.04
+  dynamic:
+    runs-on: ubuntu-24.04
+    needs: ${{ fromJSON(vars.NEEDS) }}
+  mixed:
+    runs-on: ubuntu-24.04
+    needs: ["${{ vars.FIRST }}", ci]

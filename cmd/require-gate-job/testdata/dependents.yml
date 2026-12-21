@@ -1,0 +1,20 @@
+on: pull_request
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  ci:
+    runs-on: ubuntu-24.04
+    needs: [lint]
+    if: always()
+  deploy:
+    runs-on: ubuntu-24.04
+    needs: ci
+  notify:
+    runs-on: ubuntu-24.04
+    needs: deploy
+  report:
+    runs-on: ubuntu-24.04
+    needs: [lint, notify]
+  stray:
+    runs-on: ubuntu-24.04
+    needs: [lint, missing]

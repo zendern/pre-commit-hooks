@@ -1,0 +1,22 @@
+on: pull_request
+jobs:
+  no-if:
+    runs-on: ubuntu-24.04
+  success:
+    runs-on: ubuntu-24.04
+    if: ${{ success() }}
+  cancelled:
+    runs-on: ubuntu-24.04
+    if: cancelled()
+  spaced-always:
+    runs-on: ubuntu-24.04
+    if: ${{ always ( ) }}
+  spaced-not-cancelled:
+    runs-on: ubuntu-24.04
+    if: "! cancelled() && github.event_name == 'pull_request'"
+  aliased:
+    runs-on: ubuntu-24.04
+    if: &always always()
+  aliased-use:
+    runs-on: ubuntu-24.04
+    if: *always

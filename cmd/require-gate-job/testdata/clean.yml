@@ -1,0 +1,12 @@
+on:
+  pull_request:
+  push:
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  test:
+    runs-on: ubuntu-24.04
+  ci:
+    runs-on: ubuntu-24.04
+    needs: [lint, test]
+    if: always()
