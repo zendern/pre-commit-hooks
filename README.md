@@ -21,6 +21,7 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
     - [`workflow-defaults`](#workflow-defaults): opt-in defaults for pull request workflows (permissions, concurrency, trigger types)
     - [`consistent-action-refs`](#consistent-action-refs): one version per action across the repository
+    - [`allowed-runners`](#allowed-runners): allow only the runner labels you list
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
@@ -45,6 +46,8 @@ repos:
       - id: workflow-defaults
         args: [--empty-permissions, --concurrency]
       - id: consistent-action-refs
+      - id: allowed-runners
+        args: ["--allow=ubuntu-26.04-arm,ubuntu-slim"]
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -394,6 +397,39 @@ Every use of a drifted action is reported, with the other versions in use.
           args: [action.yml]
   ```
 
+#### `allowed-runners`
+
+Fails when a workflow job runs on a runner label, or in a runner group, that
+you haven't allowed. It keeps a repository on the runner images it chose: a
+job can't move to a newer image, the other CPU architecture or a larger runner
+unless the label is added to the list on purpose. It complements
+[`no-latest-runners`](#no-latest-runners), which only rejects floating labels.
+
+`--allow` is required, and takes a comma-separated list of runner labels and
+group names. It can be given more than once, and the lists add up.
+
+```yaml
+    hooks:
+      - id: allowed-runners
+        args: ["--allow=ubuntu-26.04-arm,ubuntu-slim"]
+```
+
+Alongside [`require-runner-arch`](#require-runner-arch), a label of the other
+architecture passes this hook but still fails that one. `ubuntu-slim` is the
+exception: GitHub has no arm64 build of it, so `require-runner-arch` passes it
+under `--arch=arm64`.
+
+It parses each workflow and reads `jobs.<id>.runs-on` in every form: a label, a
+list of labels, or a `group`/`labels` object. Every label must be on the list,
+and so must the group name. For a self-hosted runner that means listing
+`self-hosted` and each of its other labels.
+
+Jobs that call a reusable workflow (`jobs.<id>.uses`) have no `runs-on`, so
+they are skipped; the called workflow's own jobs are checked where it lives.
+
+Labels and group names set through an expression
+(`runs-on: ${{ matrix.os }}`) can't be resolved, so they get a
+[warning](#warnings).
 #### Workflow lockfile (`gh-actions-lock`)
 
 These hooks wrap GitHub's [`gh-actions-lock`](https://github.com/github/gh-actions-lock)

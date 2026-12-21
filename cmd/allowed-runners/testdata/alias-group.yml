@@ -1,0 +1,6 @@
+env:
+  GROUP: &group other
+jobs:
+  a:
+    runs-on:
+      group: *group

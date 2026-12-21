@@ -1,0 +1,17 @@
+jobs:
+  a:
+    runs-on: ubuntu-22.04 # allowed-runners: allow
+  b:
+    runs-on:
+      - self-hosted
+      - macos-15 # allowed-runners: allow
+  c:
+    runs-on: [self-hosted, windows-2025] # allowed-runners: allow
+  d:
+    runs-on: # allowed-runners: allow
+      group: other
+      labels: ubuntu-22.04
+  e:
+    runs-on:
+      group: other # allowed-runners: allow
+      labels: ubuntu-22.04
