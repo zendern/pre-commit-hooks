@@ -1,0 +1,21 @@
+on: pull_request
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    needs: b
+  b:
+    runs-on: ubuntu-24.04
+    needs: [a, ci]
+  c:
+    runs-on: ubuntu-24.04
+    needs: [a, b]
+  d:
+    runs-on: ubuntu-24.04
+    needs: e
+  e:
+    runs-on: ubuntu-24.04
+    needs: d
+  ci:
+    runs-on: ubuntu-24.04
+    needs: lint
+    if: always()

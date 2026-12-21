@@ -1,0 +1,5 @@
+on: pull_request_target
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+  ci: ~
