@@ -1,0 +1,13 @@
+# Nothing here is a hook id the hook can read.
+repos:
+  - not a repo
+  - repo: local
+    hooks:
+      id: gitleaks
+  - repo: local
+    hooks:
+      - just-a-string
+      - id: [detect-private-key]
+      - id: {name: check-merge-conflict}
+      - name: no id
+  - repo: local

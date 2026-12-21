@@ -22,6 +22,8 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
+  - [pre-commit config](#pre-commit-config)
+    - [`require-hooks`](#require-hooks): require hooks in `.pre-commit-config.yaml`, from layered presets
   - [Git](#git)
     - [`verify-commits`](#verify-commits): fail a push that sends an unsigned commit (pre-push)
 - [Development](#development)
@@ -40,6 +42,8 @@ repos:
       - id: require-timeouts
       - id: require-runner-arch
         args: [--arch=arm64]
+      - id: require-hooks
+        args: ["--preset=base,github-actions,go"]
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -374,6 +378,91 @@ comment; Go resolves a tagged commit to that version:
 Renovate doesn't bump an override, and a repo that keeps one drifts from the
 version every other repo runs, so remove it once this repository's pin catches
 up.
+
+### pre-commit config
+
+#### `require-hooks`
+
+Fails when a `.pre-commit-config.yaml` is missing hooks the repository is meant
+to run. A config drifts: a hook gets dropped in a merge, or a new repository
+starts from an old config. This hook keeps the list of hooks a kind of
+repository needs in one place, and checks every config against it.
+
+Say what is required with presets, hook ids, or both. At least one of
+`--preset` and `--ids` is required.
+
+```yaml
+    hooks:
+      - id: require-hooks
+        args: ["--preset=base,github-actions,go"]
+```
+
+- `--preset=name,...`: the presets' requirements combine, in order.
+- `--ids=id,...`: more hooks the config must have, each its own requirement.
+- `--skip=id,...`: drops every requirement that names one of these hook ids.
+
+Each flag takes a comma-separated list and can be repeated. Quote a list inside
+`args: [...]`, as above: YAML splits an unquoted value at each comma there. A
+requirement asked for twice, by two presets or a preset and `--ids`, is checked
+once.
+
+A hook counts wherever the config declares it: a remote repo, `local`,
+`builtin` or `meta`, at any stage. Only its `id` is compared, so a hook declared
+under a `local` repo with the same id as the upstream hook counts. YAML anchors
+and aliases are followed.
+
+##### Presets
+
+A preset requirement can list alternatives (shown as `a | b`): any one of them
+satisfies it. Most ids are the ones the upstream projects publish, including
+their `-docker` and `-system` variants; a few (`gofmt`, `goimports`,
+`govulncheck`, `tflint`) are the usual ids of a local hook for a tool with no
+upstream one.
+
+| Preset | Requires |
+| --- | --- |
+| `base` | `gitleaks` \| `gitleaks-docker` \| `gitleaks-system` \| `trufflehog` \| `detect-secrets`; `detect-private-key`; `check-merge-conflict`; `end-of-file-fixer`; `trailing-whitespace` |
+| `github-actions` | `actionlint` \| `actionlint-docker` \| `actionlint-system`; `zizmor`; `no-latest-runners`; `require-timeouts`; `gh-actions-lock-verify-local` |
+| `conventional-commits` | `conventional-pre-commit` \| `commitizen` \| `commitlint` |
+| `signed-commits` | `verify-commits` |
+| `go` | `gofmt` \| `gofumpt` \| `goimports` \| `go-fmt` \| `golangci-lint-fmt`; `golangci-lint` \| `go-vet` \| `go-vet-mod` \| `go-staticcheck-mod`; `go-mod-tidy` \| `go-mod-tidy-repo`; `govulncheck` |
+| `python` | `ruff-check` \| `ruff`; `ruff-format`; `mypy` \| `pyright` \| `basedpyright` \| `ty` |
+| `shell` | `shellcheck` |
+| `iac` | `terraform_fmt` \| `tofu_fmt` \| `terraform_validate` \| `tofu_validate` \| `cfn-lint`; `terraform_tflint` \| `tofu_tflint` \| `tflint` \| `terraform_checkov` \| `checkov` \| `terraform_trivy` \| `trivy` \| `cfn-lint` |
+| `containers` | `hadolint` \| `hadolint-docker` |
+
+The presets live in [`cmd/require-hooks/presets.yaml`](cmd/require-hooks/presets.yaml),
+built into the hook. An unknown preset fails with the list of known ones.
+
+Failure output
+
+```
+.pre-commit-config.yaml: missing one of "gitleaks", "gitleaks-docker", "gitleaks-system", "trufflehog", "detect-secrets" (preset base)
+.pre-commit-config.yaml: missing hook "govulncheck" (preset go)
+.pre-commit-config.yaml: missing hook "check-yaml" (--ids)
+```
+
+A missing hook has no line in the file, so these lines give the path only.
+
+##### Exclusions
+
+There is no allow marker: a missing hook has no line to put one on.
+
+- One requirement: pass its hook id, or any of its alternatives, to `--skip`.
+
+  ```yaml
+        args: ["--preset=base,go", --skip=govulncheck]
+  ```
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`,
+  for example to leave a nested config in a vendored directory alone.
+
+##### Limits
+
+- The hook runs when `.pre-commit-config.yaml` changes. A new release of this
+  repository can add to a preset, so run it in CI with `--all-files` too.
+- It checks that a hook is declared, not that it runs: a hook in the `manual`
+  stage, or one that a `files` pattern never matches, still counts.
 
 ### Git
 

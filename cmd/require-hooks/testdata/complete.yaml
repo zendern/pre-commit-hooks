@@ -1,0 +1,38 @@
+# Meets base and go, through each kind of repo block and stage.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.0.0
+    hooks:
+      - id: gitleaks
+  - repo: builtin
+    hooks:
+      - id: detect-private-key
+      - id: check-merge-conflict
+  - repo: meta
+    hooks:
+      - id: check-hooks-apply
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        stages: [pre-push]
+  - repo: local
+    hooks:
+      - id: golangci-lint-fmt
+        name: format
+        entry: golangci-lint fmt
+        language: system
+      - id: go-vet
+        name: vet
+        entry: go vet ./...
+        language: system
+        stages: [manual]
+      - id: go-mod-tidy-repo
+        name: tidy
+        entry: go mod tidy
+        language: system
+      - id: govulncheck
+        name: govulncheck
+        entry: govulncheck ./...
+        language: system
