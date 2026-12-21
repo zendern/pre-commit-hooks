@@ -167,7 +167,7 @@ func TestRunUnreadableFiles(t *testing.T) {
 }
 
 func TestRunNeedsACheck(t *testing.T) {
-	for _, args := range [][]string{nil, {"--tasks=,", "--forbid= "}, {"--locked=false"}} {
+	for _, args := range [][]string{nil, {"--tasks=,", "--forbid= ", "--project-tasks=,"}, {"--locked=false", "--config-roots=false"}} {
 		var stdout, stderr bytes.Buffer
 
 		code := run(append(args, filepath.Join("testdata", "locked.toml")), &stdout, &stderr)
@@ -175,7 +175,7 @@ func TestRunNeedsACheck(t *testing.T) {
 		if code != 2 {
 			t.Fatalf("%q: code %d, want 2", args, code)
 		}
-		if want := "pass at least one check: --locked, --tasks or --forbid\n"; stderr.String() != want || stdout.String() != "" {
+		if want := "pass at least one check: --locked, --tasks, --project-tasks, --forbid or --config-roots\n"; stderr.String() != want || stdout.String() != "" {
 			t.Errorf("%q: stdout %q, stderr %q, want only %q", args, stdout.String(), stderr.String(), want)
 		}
 	}
@@ -319,5 +319,306 @@ func TestCheckKinds(t *testing.T) {
 		if f.kind != want[i] {
 			t.Errorf("finding %d %q kind %d, want %d", i, f.message, f.kind, want[i])
 		}
+	}
+}
+
+const rootsHint = "list each project's directory in the monorepo root's [monorepo] config_roots, and drop entries with no mise config"
+
+// tree writes files into a new directory and returns it. A name ending in /
+// makes a directory, and content starting with #! makes an executable file.
+func tree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		full := filepath.Join(dir, filepath.FromSlash(name))
+		if strings.HasSuffix(name, "/") {
+			if err := os.MkdirAll(full, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mode := fs.FileMode(0o644)
+		if strings.HasPrefix(content, "#!") {
+			mode = 0o755
+		}
+		if err := os.WriteFile(full, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestRunMonorepo(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	dir := tree(t, map[string]string{
+		"mise.toml":              "monorepo_root = true\n[settings]\nlocked = true\n[monorepo]\nconfig_roots = [\"services/*\"]\n",
+		"mise.lock":              "",
+		"services/api/mise.toml": "",
+		"tools/x/mise.toml":      "",
+	})
+	root := filepath.Join(dir, "mise.toml")
+	api := filepath.Join(dir, "services", "api", "mise.toml")
+	x := filepath.Join(dir, "tools", "x", "mise.toml")
+
+	code := run([]string{"--locked", "--config-roots", "--tasks=lint", "--project-tasks=build", root, api, x}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	want := root + `: task "lint" is not defined` + "\n" +
+		api + ": lockfile mise.lock is missing\n" +
+		api + `: task "build" is not defined` + "\n" +
+		x + ": lockfile mise.lock is missing\n" +
+		x + `: task "build" is not defined` + "\n" +
+		x + ": tools/x is not in [monorepo] config_roots of " + root + "\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if want := "To fix: " + lockedHint + "; " + taskHint + "; " + rootsHint + ".\n"; stderr.String() != want {
+		t.Errorf("stderr %q, want %q", stderr.String(), want)
+	}
+}
+
+// Each new check is enough on its own.
+func TestRunOnlyNewChecks(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"mise.toml":     "monorepo_root = true\n[monorepo]\nconfig_roots = [\"p\"]\n",
+		"p/mise.toml":   "[tasks]\nbuild = \"true\"\n",
+		"q/mise.toml":   "",
+		"q/mise-tasks/": "",
+	})
+	for _, args := range [][]string{{"--project-tasks=build"}, {"--config-roots"}} {
+		var stdout, stderr bytes.Buffer
+
+		code := run(append(args, filepath.Join(dir, "p", "mise.toml")), &stdout, &stderr)
+
+		if code != 0 || stdout.String() != "" || stderr.String() != "" {
+			t.Errorf("%q: code %d, stdout %q, stderr %q; want 0 and no output", args, code, stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestCheckMonorepo(t *testing.T) {
+	const root = "monorepo_root = true\n"
+	tests := []struct {
+		name   string
+		files  map[string]string
+		path   string // the config to check, in files
+		policy policy
+		want   []string // {dir} is the tree's directory
+	}{
+		{
+			name:   "the monorepo root is checked as a root",
+			files:  map[string]string{"mise.toml": root + "[monorepo]\nlockfile = true\n"},
+			path:   "mise.toml",
+			policy: policy{locked: true, tasks: []string{"build"}, projectTasks: []string{"test"}},
+			want:   []string{"[settings] locked is not true", "lockfile mise.lock is missing", `task "build" is not defined`},
+		},
+		{
+			name: "a project shares the root's lockfile and locked setting",
+			files: map[string]string{
+				"mise.toml": root + "[settings]\nlocked = true\n[monorepo]\nlockfile = true\n", "mise.lock": "",
+				"services/api/mise.toml": "",
+			},
+			path: "services/api/mise.toml", policy: policy{locked: true},
+		},
+		{
+			name:   "a project needs its own lockfile when the root keeps none for it",
+			files:  map[string]string{"mise.toml": root, "services/api/mise.toml": ""},
+			path:   "services/api/mise.toml",
+			policy: policy{locked: true},
+			want:   []string{"lockfile mise.lock is missing"},
+		},
+		{
+			name:  "a project with its own lockfile",
+			files: map[string]string{"mise.toml": root, "services/api/mise.toml": "", "services/api/mise.lock": ""},
+			path:  "services/api/mise.toml", policy: policy{locked: true},
+		},
+		{
+			name:   "a project is checked for project tasks, not root tasks",
+			files:  map[string]string{"mise.toml": root, "api/mise.toml": "[tasks]\nbuild = \"go build\"\n"},
+			path:   "api/mise.toml",
+			policy: policy{tasks: []string{"lint"}, projectTasks: []string{"build", "test"}},
+			want:   []string{`task "test" is not defined`},
+		},
+		{
+			name: "a project in .mise/config.toml is rooted above .mise",
+			files: map[string]string{
+				"mise.toml":                       root + "[monorepo]\nconfig_roots = [\"services/api\"]\n",
+				"services/api/.mise/config.toml":  "",
+				"services/api/mise-tasks/test":    "#!/bin/sh\n",
+				"services/api/Makefile":           "",
+				"services/api/.mise/Taskfile.yml": "",
+			},
+			path:   "services/api/.mise/config.toml",
+			policy: policy{locked: true, projectTasks: []string{"test"}, forbid: []string{"Makefile", "Taskfile.yml"}, configRoots: true},
+			want:   []string{"lockfile .mise/config.lock is missing", `forbidden file "Makefile" exists`},
+		},
+		{
+			name:   "a config.toml outside .mise is rooted where it is",
+			files:  map[string]string{"sub/config.toml": "", "sub/Makefile": ""},
+			path:   "sub/config.toml",
+			policy: policy{forbid: []string{"Makefile"}},
+			want:   []string{`forbidden file "Makefile" exists`},
+		},
+		{
+			name: "the nearest monorepo root wins",
+			files: map[string]string{
+				"mise.toml":       root + "[monorepo]\nconfig_roots = [\"a\"]\n",
+				"a/mise.toml":     root + "[monorepo]\nconfig_roots = [\"b/*\"]\n",
+				"a/b/c/mise.toml": "",
+			},
+			path: "a/b/c/mise.toml", policy: policy{configRoots: true, tasks: []string{"t"}},
+		},
+		{
+			name: "a nested monorepo root is a root, not a project",
+			files: map[string]string{
+				"mise.toml":   root + "[monorepo]\nconfig_roots = [\"x\"]\n",
+				"a/mise.toml": root + "[monorepo]\nconfig_roots = [\"b/*\"]\n",
+			},
+			path:   "a/mise.toml",
+			policy: policy{configRoots: true, tasks: []string{"t"}, projectTasks: []string{"p"}},
+			want:   []string{`task "t" is not defined`},
+		},
+		{
+			name: "a monorepo root in .mise.toml",
+			files: map[string]string{
+				".mise.toml": root + "[monorepo]\nconfig_roots = [\"p\"]\n", "p/mise.toml": "", "q/mise.toml": "",
+			},
+			path: "q/mise.toml", policy: policy{configRoots: true},
+			want: []string{"q is not in [monorepo] config_roots of {dir}/.mise.toml"},
+		},
+		{
+			name: "a monorepo root in .mise/config.toml",
+			files: map[string]string{
+				".mise/config.toml": root + "[monorepo]\nconfig_roots = [\"p\"]\n", "p/mise.toml": "",
+			},
+			path: "p/mise.toml", policy: policy{configRoots: true},
+		},
+		{
+			name: "monorepo_root must be true",
+			files: map[string]string{
+				"mise.toml": "monorepo_root = \"true\"\n[monorepo]\nconfig_roots = []\n", "p/mise.toml": "",
+			},
+			path:   "p/mise.toml",
+			policy: policy{configRoots: true, tasks: []string{"y"}, projectTasks: []string{"x"}},
+			want:   []string{`task "y" is not defined`},
+		},
+		{
+			name: "entries mise ignores don't list a project",
+			files: map[string]string{
+				"mise.toml":              root + "[monorepo]\nconfig_roots = [1, \"services/**\", \"/abs\", \"../out\", \"lib/../services/api\"]\n",
+				"services/api/mise.toml": "",
+			},
+			path: "services/api/mise.toml", policy: policy{configRoots: true},
+			want: []string{"services/api is not in [monorepo] config_roots of {dir}/mise.toml"},
+		},
+		{
+			name: "an entry after one mise ignores still counts",
+			files: map[string]string{
+				"mise.toml":              root + "[monorepo]\nconfig_roots = [\"services/**\", \"services/*\"]\n",
+				"services/api/mise.toml": "",
+			},
+			path: "services/api/mise.toml", policy: policy{configRoots: true},
+		},
+		{
+			name: "an entry is cleaned before it is matched",
+			files: map[string]string{
+				"mise.toml": root + "[monorepo]\nconfig_roots = [\"./svc/\"]\n", "svc/mise.toml": "",
+			},
+			path: "svc/mise.toml", policy: policy{configRoots: true},
+		},
+		{
+			name: "the root skips entries mise ignores and globs",
+			files: map[string]string{
+				"mise.toml":     root + "[monorepo]\nconfig_roots = [1, \"/abs\", \"../out\", \"lib/../x\", \"glob/*\", \"one?\", \"[ab]\", \"./svc/\"]\n",
+				"svc/mise.toml": "",
+			},
+			path: "mise.toml", policy: policy{configRoots: true},
+		},
+		{
+			name: "the root finds entries with no mise config",
+			files: map[string]string{
+				"mise.toml":                  root + "[monorepo]\nconfig_roots = [\"has-config\", \"tasks-only\", \"dot-mise\", \"empty\", \"missing\"]\n",
+				"has-config/mise.toml":       "",
+				"tasks-only/mise-tasks/":     "",
+				"dot-mise/.mise/config.toml": "",
+				"empty/":                     "",
+			},
+			path: "mise.toml", policy: policy{configRoots: true},
+			want: []string{
+				`[monorepo] config_roots entry "empty" has no mise config`,
+				`[monorepo] config_roots entry "missing" has no mise config`,
+			},
+		},
+		{
+			name:  "config_roots isn't checked without --config-roots",
+			files: map[string]string{"mise.toml": root, "p/mise.toml": ""},
+			path:  "p/mise.toml", policy: policy{},
+		},
+		{
+			name:   "a project with no config_roots at all",
+			files:  map[string]string{"mise.toml": root + "monorepo = 1\n", "p/mise.toml": ""},
+			path:   "p/mise.toml",
+			policy: policy{locked: true, configRoots: true},
+			want:   []string{"lockfile mise.lock is missing", "p is not in [monorepo] config_roots of {dir}/mise.toml"},
+		},
+		{
+			name:   "config_roots that isn't a list",
+			files:  map[string]string{"mise.toml": root + "[monorepo]\nconfig_roots = \"p\"\n", "p/mise.toml": ""},
+			path:   "p/mise.toml",
+			policy: policy{configRoots: true},
+			want:   []string{"p is not in [monorepo] config_roots of {dir}/mise.toml"},
+		},
+		{
+			name:   "--config-roots outside a monorepo",
+			files:  map[string]string{"p/mise.toml": ""},
+			path:   "p/mise.toml",
+			policy: policy{configRoots: true},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := tree(t, tt.files)
+			findings, err := check(filepath.Join(dir, filepath.FromSlash(tt.path)), tt.policy)
+			if err != nil {
+				t.Fatalf("check: %v", err)
+			}
+			var got, want []string
+			for _, f := range findings {
+				got = append(got, f.message)
+			}
+			for _, w := range tt.want {
+				want = append(want, strings.ReplaceAll(w, "{dir}", dir))
+			}
+			if strings.Join(got, "|") != strings.Join(want, "|") {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestCheckRootsKind(t *testing.T) {
+	dir := tree(t, map[string]string{"mise.toml": "monorepo_root = true\n", "p/mise.toml": ""})
+
+	findings, err := check(filepath.Join(dir, "p", "mise.toml"), policy{configRoots: true})
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if len(findings) != 1 || findings[0].kind != rootsKind {
+		t.Errorf("got %v, want one config_roots finding", findings)
+	}
+}
+
+func TestCheckInvalidConfigAbove(t *testing.T) {
+	dir := tree(t, map[string]string{"mise.toml": "[x\n", "p/mise.toml": ""})
+
+	_, err := check(filepath.Join(dir, "p", "mise.toml"), policy{locked: true})
+
+	if want := filepath.Join(dir, "mise.toml") + ": toml: "; err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("err %v, want one starting %q", err, want)
 	}
 }
