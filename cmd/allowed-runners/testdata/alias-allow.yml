@@ -1,0 +1,16 @@
+env:
+  RUNNER: &runner ubuntu-22.04
+  ALLOWED: &allowed windows-2025 # allowed-runners: allow
+jobs:
+  a:
+    runs-on: *runner # allowed-runners: allow
+  b:
+    runs-on: *allowed
+  c:
+    runs-on: *runner
+  e: &other_job
+    runs-on: ubuntu-22.04 # allowed-runners: allow
+  f: *other_job
+  g: &other
+    runs-on: macos-15
+  h: *other # allowed-runners: allow

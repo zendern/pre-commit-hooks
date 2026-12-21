@@ -1,0 +1,10 @@
+jobs:
+  a:
+    runs-on: ${{ matrix.os }}
+  b:
+    runs-on: [self-hosted, "${{ inputs.label }}"]
+  c:
+    runs-on:
+      group: ${{ vars.GROUP }}
+  d:
+    runs-on: ubuntu-24.04
