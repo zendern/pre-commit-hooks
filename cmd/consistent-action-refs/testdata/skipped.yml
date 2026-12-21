@@ -1,0 +1,13 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: ./.github/actions/build
+      - uses: ./.github/actions/build@v1
+      - uses: docker://alpine:3.20
+      - uses: docker://alpine@sha256:0123
+      - uses: $/.github/actions/build@v1
+      - uses: actions/checkout
+      - run: echo uses actions/checkout@v1
+  b:
+    uses: $/.github/workflows/ci.yml@v2
