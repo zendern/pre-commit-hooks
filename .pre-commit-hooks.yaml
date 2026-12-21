@@ -19,6 +19,13 @@
   language: golang
   verbose: true # a passing hook's warnings are hidden otherwise
   files: ^\.github/workflows/.*\.ya?ml$
+- id: workflow-defaults
+  name: pull request workflow defaults
+  description: Opt-in workflow-level defaults for pull request workflows. Pass at least one of --empty-permissions, --concurrency or --pr-types=type,...
+  entry: workflow-defaults
+  language: golang
+  verbose: true # a passing hook's warnings are hidden otherwise
+  files: ^\.github/workflows/.*\.ya?ml$
 - id: consistent-action-refs
   name: one version per action
   description: Fail when a GitHub Actions action or reusable workflow is used at more than one version across the repository's workflows and composite actions.

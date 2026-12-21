@@ -1,0 +1,6 @@
+on:
+  pull_request: # workflow-defaults: allow
+  pull_request_target: {} # workflow-defaults: allow
+permissions: write-all # workflow-defaults: allow
+concurrency: # workflow-defaults: allow
+  group: ci
