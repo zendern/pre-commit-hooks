@@ -426,9 +426,11 @@ upstream one.
 | `conventional-commits` | `conventional-pre-commit` \| `commitizen` \| `commitlint` |
 | `signed-commits` | `verify-commits` |
 | `go` | `gofmt` \| `gofumpt` \| `goimports` \| `go-fmt` \| `golangci-lint-fmt`; `golangci-lint` \| `go-vet` \| `go-vet-mod` \| `go-staticcheck-mod`; `go-mod-tidy` \| `go-mod-tidy-repo`; `govulncheck` |
-| `python` | `ruff-check` \| `ruff`; `ruff-format`; `mypy` \| `pyright` \| `basedpyright` \| `ty` |
+| `python` | `ruff-check` \| `ruff`; `ruff-format`; `mypy` \| `pyright` \| `basedpyright` \| `ty` \| `pyrefly-check` |
 | `shell` | `shellcheck` |
-| `iac` | `terraform_fmt` \| `tofu_fmt` \| `terraform_validate` \| `tofu_validate` \| `cfn-lint`; `terraform_tflint` \| `tofu_tflint` \| `tflint` \| `terraform_checkov` \| `checkov` \| `terraform_trivy` \| `trivy` \| `cfn-lint` |
+| `terraform` | `terraform_fmt` \| `terraform_validate`; `terraform_tflint` \| `tflint` \| `terraform_checkov` \| `checkov` \| `terraform_trivy` \| `trivy` |
+| `opentofu` | `tofu_fmt` \| `tofu_validate`; `tofu_tflint` \| `tflint` \| `tofu_checkov` \| `checkov` \| `tofu_trivy` \| `trivy` |
+| `cloudformation` | `cfn-lint` \| `cfn-python-lint` |
 | `containers` | `hadolint` \| `hadolint-docker` |
 
 The presets live in [`cmd/require-hooks/presets.yaml`](cmd/require-hooks/presets.yaml),

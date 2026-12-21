@@ -181,7 +181,7 @@ func TestRunUnknownPreset(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("code %d, want 2", code)
 	}
-	want := `unknown preset "rust"; known presets: base, containers, conventional-commits, github-actions, go, iac, python, shell, signed-commits` + "\n"
+	want := `unknown preset "rust"; known presets: base, cloudformation, containers, conventional-commits, github-actions, go, opentofu, python, shell, signed-commits, terraform` + "\n"
 	if stderr.String() != want || stdout.String() != "" {
 		t.Errorf("stdout %q, stderr %q, want only %q", stdout.String(), stderr.String(), want)
 	}

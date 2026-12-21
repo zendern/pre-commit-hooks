@@ -46,18 +46,28 @@ go:
 python:
   - [ruff-check, ruff]
   - ruff-format
-  - [mypy, pyright, basedpyright, ty]
+  - [mypy, pyright, basedpyright, ty, pyrefly-check]
 
 # Shell scripts.
 shell:
   - shellcheck
 
-# Infrastructure as code (Terraform, OpenTofu, CloudFormation): a format or
-# validate check, and a linter or scanner. cfn-lint covers both for
-# CloudFormation.
-iac:
-  - [terraform_fmt, tofu_fmt, terraform_validate, tofu_validate, cfn-lint]
-  - [terraform_tflint, tofu_tflint, tflint, terraform_checkov, checkov, terraform_trivy, trivy, cfn-lint]
+# Terraform (github.com/antonbabenko/pre-commit-terraform): a format or
+# validate check, and a linter or scanner.
+terraform:
+  - [terraform_fmt, terraform_validate]
+  - [terraform_tflint, tflint, terraform_checkov, checkov, terraform_trivy, trivy]
+
+# OpenTofu (github.com/tofuutils/pre-commit-opentofu, or the tofu_* hooks in
+# pre-commit-terraform): a format or validate check, and a linter or scanner.
+opentofu:
+  - [tofu_fmt, tofu_validate]
+  - [tofu_tflint, tflint, tofu_checkov, checkov, tofu_trivy, trivy]
+
+# CloudFormation templates: cfn-lint validates and lints them.
+# cfn-python-lint is the hook's older id.
+cloudformation:
+  - [cfn-lint, cfn-python-lint]
 
 # Dockerfiles.
 containers:
