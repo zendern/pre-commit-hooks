@@ -230,7 +230,7 @@ arm64 build of it. A job on it passes whatever `--arch` says, since there is no
 runner of the required architecture to move it to, so `--arch=arm64` still
 fails every other x64 label but leaves `ubuntu-slim` jobs alone. If GitHub adds
 an arm64 build, `ubuntu-slim` comes off that list and the hook starts requiring
-the arm64 label.
+the arm64 label ([#52](https://github.com/zendern/pre-commit-hooks/issues/52)).
 
 It can't tell the architecture of any other label, so by default a job with only
 those labels, or with the `self-hosted` label, passes with a

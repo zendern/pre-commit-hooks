@@ -94,6 +94,7 @@ jobs:
   workflow-summary:
     if: ${{ always() && !github.event.pull_request.draft }}
     needs: [tree-check, checks, go-test]
+    # x64 only today; move to the arm64 build once there is one (#52).
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions: {}

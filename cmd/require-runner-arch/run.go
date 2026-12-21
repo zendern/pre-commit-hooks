@@ -233,7 +233,8 @@ func isSettled(l label) bool {
 
 // singleArchLabels are GitHub-hosted runner labels with no build on the other
 // architecture, so --arch has nothing to move a job on one of them to.
-// ubuntu-slim, the single-CPU runner, is x64 only.
+// ubuntu-slim, the single-CPU runner, is x64 only. Remove it once GitHub ships
+// an arm64 build: https://github.com/zendern/pre-commit-hooks/issues/52
 var singleArchLabels = []string{"ubuntu-slim"}
 
 // singleArch reports whether a label is one of singleArchLabels. Case is
