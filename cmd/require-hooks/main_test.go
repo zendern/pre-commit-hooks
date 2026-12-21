@@ -128,7 +128,7 @@ func TestRunEverythingSkipped(t *testing.T) {
 func TestRunSeveralFiles(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	missing := testdata("missing.yaml")
-	invalid := testdata("invalid.yaml")
+	invalid := testdata("invalid-yaml.txt")
 	complete := testdata("complete.yaml")
 	empty := testdata("empty.yaml")
 

@@ -51,7 +51,7 @@ func TestRunConsistent(t *testing.T) {
 
 func TestRunDrift(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	args := paths("drift.yml", "ci.yml", "release.yml", "action.yml")
+	args := paths("drift.yml", "ci.yml", "release.yml", "composite-action.yml")
 	drift, ci, release, action := args[0], args[1], args[2], args[3]
 
 	code := run(args, &stdout, &stderr)
@@ -154,7 +154,7 @@ func TestRunExpressionAndDrift(t *testing.T) {
 // A file that can't be read or parsed fails the hook, and the rest are still
 // compared.
 func TestRunUnreadableFileStillChecksTheRest(t *testing.T) {
-	for _, bad := range []string{"missing.yml", "invalid.yml"} {
+	for _, bad := range []string{"missing.yml", "invalid-yaml.txt"} {
 		t.Run(bad, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			args := paths(bad, "ci.yml", "drift.yml")
@@ -192,7 +192,7 @@ func TestCheck(t *testing.T) {
 	}{
 		{"ci.yml", []string{"actions/checkout v4 5", "actions/setup-go v5 6"}},
 		{"drift.yml", []string{"actions/checkout v5 5", "Actions/Setup-Go v5 6", "actions/checkout v6 10"}},
-		{"action.yml", []string{"actions/setup-go v6 5"}},
+		{"composite-action.yml", []string{"actions/setup-go v6 5"}},
 		{"reusable.yml", []string{
 			"octo-org/shared/.github/workflows/ci.yml v1 3",
 			"octo-org/shared/.github/workflows/ci.yml v2 5",
