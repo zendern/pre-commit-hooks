@@ -655,6 +655,12 @@ use `checkov_diff`.
 The presets live in [`cmd/require-hooks/presets.yaml`](cmd/require-hooks/presets.yaml),
 built into the hook. An unknown preset fails with the list of known ones.
 
+`base` works the same under pre-commit and prek. Its hygiene and syntax hooks
+are the ones [pre-commit-hooks](https://github.com/pre-commit/pre-commit-hooks)
+publishes, and prek's `repo: builtin` has each of them under the same id. Only
+the id is compared, so declare them from that repository (pre-commit has no
+`builtin` repo) or, under prek, from `repo: builtin`.
+
 There is no Pulumi or CDK preset. Neither tool publishes a pre-commit hook, and
 their real checks run while the program runs (`pulumi preview`, `cdk synth`),
 which a preset of hook ids can't require. Use the preset for the language the

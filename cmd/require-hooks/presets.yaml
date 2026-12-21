@@ -16,7 +16,8 @@
 # another's in the same preset (that one would be redundant).
 
 # Every repository: a secret scanner, and the file hygiene and syntax checks
-# from github.com/pre-commit/pre-commit-hooks (built into prek as well). The
+# from github.com/pre-commit/pre-commit-hooks, which prek's repo: builtin has
+# under the same ids, so one preset serves pre-commit and prek alike. The
 # JSON, YAML and TOML checks only run on those files, so they cost nothing in a
 # repository without them.
 base:
