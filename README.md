@@ -687,8 +687,6 @@ A missing hook has no line in the file, so these lines give the path only.
 
 ##### Exclusions
 
-There is no allow marker: a missing hook has no line to put one on.
-
 - One requirement: pass its hook id, or any of its alternatives, to `--skip`.
 
   ```yaml
