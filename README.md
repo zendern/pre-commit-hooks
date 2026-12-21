@@ -22,6 +22,8 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
+  - [mise](#mise)
+    - [`mise-settings`](#mise-settings): opt-in checks on `mise.toml` (locked tools, required tasks, forbidden files)
   - [Git](#git)
     - [`verify-commits`](#verify-commits): fail a push that sends an unsigned commit (pre-push)
 - [Development](#development)
@@ -40,6 +42,8 @@ repos:
       - id: require-timeouts
       - id: require-runner-arch
         args: [--arch=arm64]
+      - id: mise-settings
+        args: [--locked]
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -374,6 +378,66 @@ comment; Go resolves a tagged commit to that version:
 Renovate doesn't bump an override, and a repo that keeps one drifts from the
 version every other repo runs, so remove it once this repository's pin catches
 up.
+
+### mise
+
+#### `mise-settings`
+
+Checks that a `mise.toml` (or `.mise.toml`) follows the repository's
+conventions. Each check is opt-in through a flag, and at least one is required.
+
+```yaml
+    hooks:
+      - id: mise-settings
+        args: [--locked, "--tasks=lint,test", "--forbid=Makefile,Taskfile.yml"]
+```
+
+- `--locked`: `[settings] locked = true` is set, and the lockfile exists beside
+  the config: `mise.lock` for `mise.toml`, `.mise.lock` for `.mise.toml`. Each
+  missing part is its own finding. A locked config installs only what the
+  lockfile records, so every machine and CI run gets the same tool versions.
+- `--tasks=name,...`: each task is defined. A task counts when the config has a
+  `[tasks.<name>]` table (`[tasks."lint:go"]` for a name with a colon), an
+  entry in a `[tasks]` table (`name = "cmd"` or an inline table), or when it is
+  an executable file task beside the config, in any of mise's default task
+  directories: `mise-tasks/`, `.mise-tasks/`, `mise/tasks/`, `.mise/tasks/` or
+  `.config/mise/tasks/`. A task `a:b` is the file `a/b`. Use this to keep the
+  task names CI and other tooling call the same across repositories.
+- `--forbid=file,...`: none of these files exists beside the config, such as a
+  `Makefile` or `Taskfile.yml` the repository has replaced with mise tasks.
+
+`--tasks` and `--forbid` take comma-separated lists and can be repeated. Quote a
+list inside `args: [...]`, as above: YAML splits an unquoted value at each comma
+there.
+
+Failure output
+
+```
+mise.toml: [settings] locked is not true
+mise.toml: lockfile mise.lock is missing
+mise.toml: task "lint" is not defined
+mise.toml: forbidden file "Taskfile.yml" exists
+```
+
+These are about the file as a whole, so the lines give the path only. A
+`mise.toml` that isn't valid TOML fails with the parser's error.
+
+##### Exclusions
+
+There is no allow marker: each check is opt-in, so leave out the flag, or the
+task or file name, that doesn't apply.
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`,
+  for example for a `mise.toml` in a test fixture.
+
+##### Limits
+
+- The hook runs when a `mise.toml` changes. Deleting the lockfile or a file
+  task, or adding a forbidden file, doesn't run it, so run it in CI with
+  `--all-files` too.
+- It reads one config file. Tasks defined in another config (such as
+  `mise.local.toml`), in files listed under `[task_config] includes`, or in
+  task directories other than mise's defaults don't count.
 
 ### Git
 

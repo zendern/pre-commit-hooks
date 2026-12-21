@@ -89,6 +89,11 @@ repos:
         stages: [pre-push]
         always_run: true
         pass_filenames: false
+      - id: mise-settings
+        name: mise-settings (this checkout)
+        entry: go run ./cmd/mise-settings --locked --tasks=setup,check,all-tests,lint --forbid=Taskfile.yml,Makefile
+        language: system
+        files: ^mise\.toml$
       # The manifest is what every consuming repo installs from, so a bad
       # entry or language breaks them all.
       - id: validate-manifest

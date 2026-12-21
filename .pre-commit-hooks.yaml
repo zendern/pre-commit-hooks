@@ -45,6 +45,12 @@
   stages: [manual]
   always_run: true
   pass_filenames: false
+- id: mise-settings
+  name: mise.toml conventions
+  description: Opt-in checks on mise.toml. --locked requires [settings] locked = true and a lockfile, --tasks=... requires tasks, --forbid=... fails on files such as a Makefile beside it.
+  entry: mise-settings
+  language: golang
+  files: (^|/)\.?mise\.toml$
 # Pre-push signature gate: committing unsigned stays possible, pushing it
 # doesn't. Only commits no remote-tracking ref has are checked.
 - id: verify-commits
