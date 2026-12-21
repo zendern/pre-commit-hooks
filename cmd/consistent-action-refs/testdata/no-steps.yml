@@ -1,0 +1,7 @@
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+runs:
+  using: node24
+  main: index.js
