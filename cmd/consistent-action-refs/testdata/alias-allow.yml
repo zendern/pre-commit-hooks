@@ -1,0 +1,20 @@
+env:
+  CHECKOUT: &checkout actions/checkout@v3
+  OLD: &old actions/checkout@v2 # consistent-action-refs: allow
+jobs:
+  a: &base
+    runs-on: ubuntu-24.04
+    steps: &steps
+      - &setup
+        uses: actions/setup-go@v4
+  b: *base # consistent-action-refs: allow
+  c:
+    runs-on: ubuntu-24.04
+    steps: *steps # consistent-action-refs: allow
+  d:
+    runs-on: ubuntu-24.04
+    steps:
+      - *setup # consistent-action-refs: allow
+      - uses: *checkout # consistent-action-refs: allow
+      - uses: *old
+      - uses: *checkout

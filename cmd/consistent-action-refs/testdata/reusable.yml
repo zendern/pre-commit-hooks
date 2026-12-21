@@ -1,0 +1,7 @@
+jobs:
+  a:
+    uses: octo-org/shared/.github/workflows/ci.yml@v1
+  b:
+    uses: octo-org/shared/.github/workflows/ci.yml@v2
+  c:
+    uses: ./.github/workflows/local.yml
