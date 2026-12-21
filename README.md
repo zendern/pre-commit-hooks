@@ -19,6 +19,7 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`no-latest-runners`](#no-latest-runners): pin runner labels instead of `*-latest`
     - [`require-timeouts`](#require-timeouts): require `timeout-minutes` on jobs (and steps)
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
+    - [`consistent-action-refs`](#consistent-action-refs): one version per action across the repository
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
@@ -44,6 +45,7 @@ repos:
         args: [--arch=arm64]
       - id: require-hooks
         args: ["--preset=base,github-actions,go"]
+      - id: consistent-action-refs
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -61,7 +63,8 @@ installed.
 
 ### GitHub Actions
 
-These hooks check workflow files in `.github/workflows/`.
+These hooks check workflow files in `.github/workflows/`
+(`consistent-action-refs` also reads composite actions in `.github/actions/`).
 
 Runner labels are compared without regard to case, as
 [GitHub does](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/apply-labels).
@@ -271,6 +274,64 @@ Some jobs have to stay on another architecture, such as one that builds
   ```
 
 - Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
+
+#### `consistent-action-refs`
+
+Fails when one action is used at more than one version across the repository,
+such as `actions/checkout@v4` in one workflow and `actions/checkout@v5` in
+another. Workflows drift that way when an action is bumped in one file and not
+the rest, so two pipelines quietly run different code for the same step.
+
+```yaml
+    hooks:
+      - id: consistent-action-refs
+```
+
+It reads every `uses:` in the repository's workflows (`.github/workflows/`) and
+composite actions (`.github/actions/**/action.yml`), on every commit, whatever
+the commit changed. A bump in one workflow is then compared with the workflows
+the commit doesn't touch, which is how drift usually starts:
+
+- `jobs.<id>.steps[*].uses`
+- `jobs.<id>.uses` (reusable workflow calls)
+- `runs.steps[*].uses` in an `action.yml`
+
+The action is everything before `@`, compared without regard to case, as GitHub
+does; the version is everything after it (a tag, branch or commit SHA),
+compared exactly. These are skipped, since they have no version to compare:
+local actions and workflows (`./...`), Docker images (`docker://...`), actions in
+the same repository (`$/...`), and a `uses:` with no `@`.
+
+A `uses:` set through an expression can't be resolved (GitHub doesn't resolve
+one there either), so it gets a [warning](#warnings).
+
+Failure output
+
+```
+.github/workflows/ci.yml:14: actions/checkout@v4 also used at v5
+.github/workflows/release.yml:9: actions/checkout@v5 also used at v4
+```
+
+Every use of a drifted action is reported, with the other versions in use.
+
+##### Exclusions
+
+- One use: put `# consistent-action-refs: allow` on its `uses:` line. It is
+  left out of the comparison entirely, so it neither fails nor makes other
+  uses fail.
+
+  ```yaml
+  - uses: actions/checkout@v3 # consistent-action-refs: allow
+  ```
+
+- A repository that is itself an action keeps its `action.yml` at the root;
+  pass it as an argument to compare it too:
+
+  ```yaml
+      hooks:
+        - id: consistent-action-refs
+          args: [action.yml]
+  ```
 
 #### Workflow lockfile (`gh-actions-lock`)
 

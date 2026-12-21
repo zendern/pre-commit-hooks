@@ -19,6 +19,16 @@
   language: golang
   verbose: true # a passing hook's warnings are hidden otherwise
   files: ^\.github/workflows/.*\.ya?ml$
+- id: consistent-action-refs
+  name: one version per action
+  description: Fail when a GitHub Actions action or reusable workflow is used at more than one version across the repository's workflows and composite actions.
+  entry: consistent-action-refs
+  language: golang
+  verbose: true # a passing hook's warnings are hidden otherwise
+  # On every commit, reading .github itself: with a file filter, a commit that
+  # bumps an action in one workflow would never be compared with the rest.
+  always_run: true
+  pass_filenames: false
 # gh-actions-lock is a Go module, so prek and pre-commit build it with `go
 # install` at the pinned version (the Go checksum database rejects a moved
 # tag). renovate.json bumps it through the `# renovate:` comment.

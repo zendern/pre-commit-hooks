@@ -1,0 +1,5 @@
+defaults: &composite
+  using: composite
+  steps:
+    - uses: actions/setup-go@v4
+runs: *composite
