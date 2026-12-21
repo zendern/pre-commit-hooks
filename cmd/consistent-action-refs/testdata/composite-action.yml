@@ -1,0 +1,8 @@
+name: setup
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+    - run: echo hi
+      shell: bash
+    - uses: ./.github/actions/other

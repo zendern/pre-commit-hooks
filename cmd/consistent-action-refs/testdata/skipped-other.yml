@@ -1,0 +1,10 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: ./.github/actions/build@v2
+      - uses: docker://alpine@sha256:4567
+      - uses: $/.github/actions/build@v2
+      - uses: actions/checkout@v9
+  b:
+    uses: $/.github/workflows/ci.yml@v3
