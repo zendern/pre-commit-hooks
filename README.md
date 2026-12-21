@@ -416,8 +416,15 @@ and aliases are followed.
 A preset requirement can list alternatives (shown as `a | b`): any one of them
 satisfies it. Most ids are the ones the upstream projects publish, including
 their `-docker` and `-system` variants; a few (`gofmt`, `goimports`,
-`govulncheck`, `tflint`) are the usual ids of a local hook for a tool with no
-upstream one.
+`govulncheck`, `tflint`, `trivy`) are the usual ids of a local hook for a tool
+with no upstream one.
+
+A language or tool preset asks for each kind of check that tool has a hook for:
+format, lint, validate and scan, each its own requirement. One hook can meet
+more than one (`golangci-lint` lints and runs `go vet`; `cfn-lint` validates and
+lints). Checkov's upstream `checkov` hook matches only Terraform files, so for
+CloudFormation or Dockerfiles give it a `files:` pattern that matches them, or
+use `checkov_diff`.
 
 | Preset | Requires |
 | --- | --- |
@@ -425,13 +432,13 @@ upstream one.
 | `github-actions` | `actionlint` \| `actionlint-docker` \| `actionlint-system`; `zizmor`; `no-latest-runners`; `require-timeouts`; `gh-actions-lock-verify-local` |
 | `conventional-commits` | `conventional-pre-commit` \| `commitizen` \| `commitlint` |
 | `signed-commits` | `verify-commits` |
-| `go` | `gofmt` \| `gofumpt` \| `goimports` \| `go-fmt` \| `golangci-lint-fmt`; `golangci-lint` \| `go-vet` \| `go-vet-mod` \| `go-staticcheck-mod`; `go-mod-tidy` \| `go-mod-tidy-repo`; `govulncheck` |
-| `python` | `ruff-check` \| `ruff`; `ruff-format`; `mypy` \| `pyright` \| `basedpyright` \| `ty` \| `pyrefly-check` |
-| `shell` | `shellcheck` |
-| `terraform` | `terraform_fmt` \| `terraform_validate`; `terraform_tflint` \| `tflint` \| `terraform_checkov` \| `checkov` \| `terraform_trivy` \| `trivy` |
-| `opentofu` | `tofu_fmt` \| `tofu_validate`; `tofu_tflint` \| `tflint` \| `tofu_checkov` \| `checkov` \| `tofu_trivy` \| `trivy` |
-| `cloudformation` | `cfn-lint` \| `cfn-python-lint` |
-| `containers` | `hadolint` \| `hadolint-docker` |
+| `go` | `gofmt` \| `gofumpt` \| `goimports` \| `go-fmt` \| `golangci-lint-fmt`; `golangci-lint` \| `golangci-lint-full` \| `go-staticcheck-mod`; `go-vet` \| `go-vet-mod` \| `golangci-lint` \| `golangci-lint-full`; `go-mod-tidy` \| `go-mod-tidy-repo`; `govulncheck` |
+| `python` | `ruff-check` \| `ruff`; `ruff-format`; `mypy` \| `pyright` \| `basedpyright` \| `ty` \| `pyrefly-check`; `pip-audit` |
+| `shell` | `shellcheck`; `shfmt` \| `shfmt-src` \| `shfmt-docker` |
+| `terraform` | `terraform_fmt`; `terraform_validate`; `terraform_tflint` \| `tflint`; `terraform_checkov` \| `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `terraform_trivy` \| `trivy` |
+| `opentofu` | `tofu_fmt`; `tofu_validate`; `tofu_tflint` \| `tflint`; `tofu_checkov` \| `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `tofu_trivy` \| `trivy` |
+| `cloudformation` | `cfn-lint` \| `cfn-lint-rc` \| `cfn-python-lint`; `cfn-guard` \| `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `trivy` |
+| `containers` | `hadolint` \| `hadolint-docker`; `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `trivy` |
 
 The presets live in [`cmd/require-hooks/presets.yaml`](cmd/require-hooks/presets.yaml),
 built into the hook. An unknown preset fails with the list of known ones.

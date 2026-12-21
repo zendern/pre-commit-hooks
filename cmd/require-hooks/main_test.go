@@ -87,17 +87,17 @@ func TestRunListsAndRepeats(t *testing.T) {
 	// Spaces and empty items are ignored, a flag can be repeated, and a
 	// requirement asked for twice is reported once, where it first appears.
 	code := run([]string{
-		"--preset= shell ,,containers", "--preset=shell", "--ids=, hadolint-docker,hadolint,shellcheck",
-		"--ids=b,a", "--ids=a", path,
+		"--preset= signed-commits ,,conventional-commits", "--preset=signed-commits",
+		"--ids=, commitlint,commitizen,verify-commits", "--ids=b,a", "--ids=a", path,
 	}, &stdout, &stderr)
 
 	if code != 1 {
 		t.Fatalf("code %d, want 1", code)
 	}
-	want := path + `: missing hook "shellcheck" (preset shell)` + "\n" +
-		path + `: missing one of "hadolint", "hadolint-docker" (preset containers)` + "\n" +
-		path + `: missing hook "hadolint-docker" (--ids)` + "\n" +
-		path + `: missing hook "hadolint" (--ids)` + "\n" +
+	want := path + `: missing hook "verify-commits" (preset signed-commits)` + "\n" +
+		path + `: missing one of "conventional-pre-commit", "commitizen", "commitlint" (preset conventional-commits)` + "\n" +
+		path + `: missing hook "commitlint" (--ids)` + "\n" +
+		path + `: missing hook "commitizen" (--ids)` + "\n" +
 		path + `: missing hook "b" (--ids)` + "\n" +
 		path + `: missing hook "a" (--ids)` + "\n"
 	if stdout.String() != want {
@@ -118,7 +118,7 @@ func TestRunOnlyIDs(t *testing.T) {
 func TestRunEverythingSkipped(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	code := run([]string{"--preset=shell", "--skip=shellcheck", testdata("empty.yaml")}, &stdout, &stderr)
+	code := run([]string{"--preset=signed-commits", "--skip=verify-commits", testdata("empty.yaml")}, &stdout, &stderr)
 
 	if code != 0 || stdout.String() != "" {
 		t.Fatalf("code %d, stdout %q; want 0 and no output", code, stdout.String())
@@ -310,7 +310,7 @@ func TestHookIDs(t *testing.T) {
 	}{
 		{"complete.yaml", []string{
 			"check-hooks-apply", "check-merge-conflict", "detect-private-key", "end-of-file-fixer",
-			"gitleaks", "go-mod-tidy-repo", "go-vet", "golangci-lint-fmt", "govulncheck", "trailing-whitespace",
+			"gitleaks", "go-mod-tidy-repo", "go-staticcheck-mod", "go-vet", "golangci-lint-fmt", "govulncheck", "trailing-whitespace",
 		}},
 		{"partial.yaml", []string{"actionlint", "check-merge-conflict", "end-of-file-fixer", "trailing-whitespace"}},
 		{"aliases.yaml", []string{"check-merge-conflict", "detect-private-key", "end-of-file-fixer", "gitleaks", "trailing-whitespace"}},

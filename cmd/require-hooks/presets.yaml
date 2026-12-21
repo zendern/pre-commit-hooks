@@ -2,9 +2,14 @@
 # requirements. A requirement is a hook id, or a list of alternative hook ids of
 # which any one satisfies it. Most ids are the ones the upstream projects publish
 # in their .pre-commit-hooks.yaml, including their -docker and -system variants;
-# a few (gofmt, goimports, govulncheck, tflint) are the usual ids of a local
-# hook for a tool with no upstream one. Keep presets generic: they ship in a
-# public hook.
+# a few (gofmt, goimports, govulncheck, tflint, trivy) are the usual ids of a
+# local hook for a tool with no upstream one. Keep presets generic: they ship in
+# a public hook.
+#
+# A language or tool preset asks for each kind of check that tool has a hook
+# for: format, lint, validate and scan, each its own requirement. One hook can
+# meet more than one of them (golangci-lint lints and runs go vet; cfn-lint
+# validates and lints).
 #
 # main_test.go checks this file: every preset has requirements, no requirement is
 # an empty list or repeats an id, and no requirement's ids are a subset of
@@ -19,7 +24,8 @@ base:
   - end-of-file-fixer
   - trailing-whitespace
 
-# Repositories with GitHub Actions workflows.
+# Repositories with GitHub Actions workflows: actionlint validates and lints,
+# zizmor scans.
 github-actions:
   - [actionlint, actionlint-docker, actionlint-system]
   - zizmor
@@ -35,40 +41,51 @@ conventional-commits:
 signed-commits:
   - verify-commits
 
-# Go modules: a formatter, a linter, go.mod kept tidy, and a vulnerability scan.
+# Go modules: format, lint, validate (go vet, which golangci-lint also runs),
+# go.mod kept tidy, and a vulnerability scan.
 go:
   - [gofmt, gofumpt, goimports, go-fmt, golangci-lint-fmt]
-  - [golangci-lint, go-vet, go-vet-mod, go-staticcheck-mod]
+  - [golangci-lint, golangci-lint-full, go-staticcheck-mod]
+  - [go-vet, go-vet-mod, golangci-lint, golangci-lint-full]
   - [go-mod-tidy, go-mod-tidy-repo]
   - govulncheck
 
-# Python: Ruff lint and format, and a type checker.
+# Python: Ruff lint and format, a type checker to validate, and a dependency
+# vulnerability scan.
 python:
   - [ruff-check, ruff]
   - ruff-format
   - [mypy, pyright, basedpyright, ty, pyrefly-check]
+  - pip-audit
 
-# Shell scripts.
+# Shell scripts: shellcheck validates and lints, shfmt formats.
 shell:
   - shellcheck
+  - [shfmt, shfmt-src, shfmt-docker]
 
-# Terraform (github.com/antonbabenko/pre-commit-terraform): a format or
-# validate check, and a linter or scanner.
+# Terraform (github.com/antonbabenko/pre-commit-terraform): format, validate,
+# lint and scan.
 terraform:
-  - [terraform_fmt, terraform_validate]
-  - [terraform_tflint, tflint, terraform_checkov, checkov, terraform_trivy, trivy]
+  - terraform_fmt
+  - terraform_validate
+  - [terraform_tflint, tflint]
+  - [terraform_checkov, checkov, checkov_container, checkov_diff, checkov_diff_container, terraform_trivy, trivy]
 
 # OpenTofu (github.com/tofuutils/pre-commit-opentofu, or the tofu_* hooks in
-# pre-commit-terraform): a format or validate check, and a linter or scanner.
+# pre-commit-terraform): format, validate, lint and scan.
 opentofu:
-  - [tofu_fmt, tofu_validate]
-  - [tofu_tflint, tflint, tofu_checkov, checkov, tofu_trivy, trivy]
+  - tofu_fmt
+  - tofu_validate
+  - [tofu_tflint, tflint]
+  - [tofu_checkov, checkov, checkov_container, checkov_diff, checkov_diff_container, tofu_trivy, trivy]
 
-# CloudFormation templates: cfn-lint validates and lints them.
-# cfn-python-lint is the hook's older id.
+# CloudFormation templates: cfn-lint validates and lints (cfn-python-lint is its
+# older id), and a policy or security scan. No formatter publishes a hook.
 cloudformation:
-  - [cfn-lint, cfn-python-lint]
+  - [cfn-lint, cfn-lint-rc, cfn-python-lint]
+  - [cfn-guard, checkov, checkov_container, checkov_diff, checkov_diff_container, trivy]
 
-# Dockerfiles.
+# Dockerfiles: hadolint validates and lints, and a misconfiguration scan.
 containers:
   - [hadolint, hadolint-docker]
+  - [checkov, checkov_container, checkov_diff, checkov_diff_container, trivy]

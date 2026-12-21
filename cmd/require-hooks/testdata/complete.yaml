@@ -28,6 +28,10 @@ repos:
         entry: go vet ./...
         language: system
         stages: [manual]
+      - id: go-staticcheck-mod
+        name: lint
+        entry: staticcheck ./...
+        language: system
       - id: go-mod-tidy-repo
         name: tidy
         entry: go mod tidy
