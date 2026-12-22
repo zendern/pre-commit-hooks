@@ -28,6 +28,8 @@ pre-commit or [prek](https://prek.j178.dev) alike.
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
   - [mise](#mise)
     - [`mise-settings`](#mise-settings): opt-in checks on mise configs (locked tools, required tasks, forbidden files, monorepo `config_roots`)
+  - [pre-commit config](#pre-commit-config)
+    - [`require-hooks`](#require-hooks): require hooks in `.pre-commit-config.yaml`, from layered presets
   - [Git](#git)
     - [`verify-commits`](#verify-commits): fail a push that sends an unsigned commit (pre-push)
 - [Development](#development)
@@ -55,6 +57,8 @@ repos:
         args: ["--allow=ubuntu-26.04-arm,ubuntu-slim"]
       - id: require-gate-job
         args: [--job=ci]
+      - id: require-hooks
+        args: ["--preset=base,github-actions,go"]
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -695,6 +699,139 @@ monorepo root search reads a config above it that isn't.
   task directories other than mise's defaults don't count.
 - It searches for a monorepo root only up to the top of the path it is given,
   which is the repository root when pre-commit runs it.
+
+### pre-commit config
+
+#### `require-hooks`
+
+Fails when a `.pre-commit-config.yaml` is missing hooks the repository is meant
+to run. A config drifts: a hook gets dropped in a merge, or a new repository
+starts from an old config. This hook keeps the list of hooks a kind of
+repository needs in one place, and checks every config against it.
+
+Say what is required with presets, hook ids, or both. At least one of
+`--preset` and `--ids` is required.
+
+```yaml
+    hooks:
+      - id: require-hooks
+        args: ["--preset=base,github-actions,go"]
+```
+
+- `--preset=name,...`: the presets' requirements combine, in order.
+- `--ids=id,...`: more hooks the config must have, each its own requirement.
+- `--skip=id,...`: drops every requirement that names one of these hook ids.
+
+Each flag takes a comma-separated list and can be repeated. Quote a list inside
+`args: [...]`, as above: YAML splits an unquoted value at each comma there. A
+requirement asked for twice, by two presets or a preset and `--ids`, is checked
+once.
+
+A hook counts wherever the config declares it: a remote repo, `local`,
+`builtin` or `meta`, at any stage. Only its `id` is compared, so a hook declared
+under a `local` repo with the same id as the upstream hook counts. YAML anchors
+and aliases are followed.
+
+##### Presets
+
+A preset requirement can list alternatives (shown as `a | b`): any one of them
+satisfies it. Most ids are the ones the upstream projects publish, including
+their `-docker` and `-system` variants; a few (`gofmt`, `goimports`,
+`govulncheck`, `tflint`, `trivy`) are the usual ids of a local hook for a tool
+with no upstream one.
+
+A language or tool preset asks for each kind of check that tool has a hook for:
+format, lint, validate and scan, each its own requirement. One hook can meet
+more than one (`golangci-lint` lints and runs `go vet`; `cfn-lint` validates and
+lints). Checkov's upstream `checkov` hook matches only Terraform files, so for
+CloudFormation or Dockerfiles give it a `files:` pattern that matches them, or
+use `checkov_diff`.
+
+| Preset | Requires |
+| --- | --- |
+| `base` | `gitleaks` \| `gitleaks-docker` \| `gitleaks-system` \| `trufflehog` \| `detect-secrets`; `detect-private-key`; `check-merge-conflict`; `check-added-large-files`; `check-case-conflict`; `check-illegal-windows-names`; `check-symlinks`; `destroyed-symlinks`; `check-executables-have-shebangs`; `check-shebang-scripts-are-executable`; `check-json`; `check-yaml`; `check-toml`; `check-xml`; `check-vcs-permalinks`; `end-of-file-fixer`; `trailing-whitespace`; `mixed-line-ending`; `fix-byte-order-marker`; `no-commit-to-branch`; `forbid-new-submodules` |
+| `github-actions` | `actionlint` \| `actionlint-docker` \| `actionlint-system` \| `arbitre`; `zizmor` \| `arbitre`; `no-latest-runners`; `require-timeouts`; `gh-actions-lock-verify-local` |
+| `conventional-commits` | `conventional-pre-commit` \| `commitizen` \| `commitlint` |
+| `signed-commits` | `verify-commits` |
+| `go` | `gofmt` \| `gofumpt` \| `goimports` \| `go-fmt` \| `golangci-lint-fmt`; `golangci-lint` \| `golangci-lint-full` \| `go-staticcheck-mod`; `go-vet` \| `go-vet-mod` \| `golangci-lint` \| `golangci-lint-full`; `go-mod-tidy` \| `go-mod-tidy-repo`; `govulncheck` |
+| `python` | `ruff-check` \| `ruff`; `ruff-format`; `mypy` \| `pyright` \| `basedpyright` \| `ty` \| `pyrefly-check`; `pip-audit` \| `uv-audit` \| `osv-scanner` \| `osv-scanner-docker` |
+| `shell` | `shellcheck`; `shfmt` \| `shfmt-src` \| `shfmt-docker` |
+| `terraform` | `terraform_fmt`; `terraform_validate`; `terraform_tflint` \| `tflint`; `terraform_checkov` \| `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `terraform_trivy` \| `trivy` |
+| `opentofu` | `tofu_fmt`; `tofu_validate`; `tofu_tflint` \| `tflint`; `tofu_checkov` \| `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `tofu_trivy` \| `trivy` |
+| `cloudformation` | `cfn-lint` \| `cfn-lint-rc` \| `cfn-python-lint`; `cfn-guard` \| `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `trivy` |
+| `containers` | `hadolint` \| `hadolint-docker`; `checkov` \| `checkov_container` \| `checkov_diff` \| `checkov_diff_container` \| `trivy` |
+
+The presets live in [`cmd/require-hooks/presets.yaml`](cmd/require-hooks/presets.yaml),
+built into the hook. An unknown preset fails with the list of known ones.
+
+`base` works the same under pre-commit and prek. Its hygiene and syntax hooks
+are the ones [pre-commit-hooks](https://github.com/pre-commit/pre-commit-hooks)
+publishes, and prek's `repo: builtin` has each of them under the same id. Only
+the id is compared, so declare them from that repository (pre-commit has no
+`builtin` repo) or, under prek, from `repo: builtin`.
+
+In `python`, the dependency scan can be pip-audit (requirements files or the
+installed environment), `uv-audit` from
+[uv-pre-commit](https://github.com/astral-sh/uv-pre-commit), which reads
+`uv.lock` (`uv audit` is a uv preview feature), or
+[osv-scanner](https://github.com/google/osv-scanner), which reads `uv.lock`,
+`poetry.lock`, `pdm.lock` and the rest.
+
+In `github-actions`, [arbitre](https://github.com/jdx/arbitre) counts for both
+actionlint and zizmor: it is a fork of actionlint that also has zizmor's audits.
+It publishes no pre-commit hook, so declare it as a `local` hook with
+`id: arbitre`, as its docs show.
+
+A few `base` hooks need care:
+
+- `no-commit-to-branch` fails on a checkout of `main` or `master` (pass
+  `--branch` to change which). Pull requests check out a detached merge commit,
+  which it allows, but a CI job that runs on the branch itself, such as on a
+  push to `main`, needs `SKIP=no-commit-to-branch`.
+- `forbid-new-submodules` suits most repositories. One that uses submodules on
+  purpose can drop it with `--skip=forbid-new-submodules`.
+
+There is no Pulumi or CDK preset. Neither tool publishes a pre-commit hook, and
+their real checks run while the program runs (`pulumi preview`, `cdk synth`),
+which a preset of hook ids can't require. Use the preset for the language the
+program is written in (`go`, `python`, ...), and run the rest in CI:
+
+- Pulumi: policy packs with `pulumi preview --policy-pack <dir>`, which works
+  with any backend, including a self-managed one, and unit tests with mocks.
+- CDK: [cdk-nag](https://github.com/cdklabs/cdk-nag), or a synth-time policy
+  validation plugin such as
+  [`@cdklabs/cdk-validator-cfnguard`](https://github.com/cdklabs/cdk-validator-cfnguard),
+  checked by running `cdk synth` in CI. For TypeScript,
+  [`eslint-plugin-awscdk`](https://github.com/ren-yamanashi/awscdk-lint) lints
+  the CDK code itself and runs in your `eslint` hook.
+
+Failure output
+
+```
+.pre-commit-config.yaml: missing one of "gitleaks", "gitleaks-docker", "gitleaks-system", "trufflehog", "detect-secrets" (preset base)
+.pre-commit-config.yaml: missing hook "govulncheck" (preset go)
+.pre-commit-config.yaml: missing hook "check-yaml" (--ids)
+```
+
+A missing hook has no line in the file, so these lines give the path only.
+
+##### Exclusions
+
+- One requirement: pass its hook id, or any of its alternatives, to `--skip`.
+
+  ```yaml
+        args: ["--preset=base,go", --skip=govulncheck]
+  ```
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`,
+  for example to leave a nested config in a vendored directory alone.
+
+##### Limits
+
+- The hook runs when `.pre-commit-config.yaml` changes. A new release of this
+  repository can add to a preset, so run it in CI with `--all-files` too.
+- It checks that a hook is declared, not that it runs: a hook in the `manual`
+  stage, or one that a `files` pattern never matches, still counts.
 
 ### Git
 
