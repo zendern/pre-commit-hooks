@@ -16,6 +16,24 @@ func parse(t *testing.T, src string) *yaml.Node {
 	return &doc
 }
 
+func TestParse(t *testing.T) {
+	root, err := Parse(strings.NewReader("a: 1\n---\nb: 2\n"))
+	if err != nil || root == nil || root.Kind != yaml.MappingNode {
+		t.Fatalf("Parse = %v, %v; want the first document's mapping", root, err)
+	}
+	if k, _ := Entry(root, "a"); k == nil {
+		t.Errorf("Parse returned %v, want the document with a", root)
+	}
+	for _, src := range []string{"", "# only a comment\n"} {
+		if root, err := Parse(strings.NewReader(src)); root != nil || err != nil {
+			t.Errorf("Parse(%q) = %v, %v; want nil, nil", src, root, err)
+		}
+	}
+	if _, err := Parse(strings.NewReader("a: [\n")); err == nil {
+		t.Error("Parse of invalid YAML: want an error")
+	}
+}
+
 func TestRoot(t *testing.T) {
 	doc := parse(t, "a: 1\n")
 	if root := Root(doc); root == nil || root.Kind != yaml.MappingNode {

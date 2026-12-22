@@ -2,20 +2,22 @@ package main
 
 import (
 	"bytes"
-	"cmp"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zendern/pre-commit-hooks/internal/allow"
+	"github.com/zendern/pre-commit-hooks/internal/runson"
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
-const allowMarker = "allowed-runners: allow"
+// hook is this hook's name, which its allow marker starts with.
+const hook = "allowed-runners"
 
 // policy is the --allow list: the names as given, for the hint, and the set
 // they are looked up in, lowercased because GitHub's labels ignore case.
@@ -42,13 +44,15 @@ func (p policy) allows(name string) bool {
 }
 
 // finding is one label or group the allow list doesn't have, or with warn set
-// one the hook can't check: where it is and what it is.
+// one the hook can't check: where it is and what it is. With unused set it is
+// an allow marker that exempts nothing.
 type finding struct {
-	line  int
-	job   string
-	label string
-	group bool
-	warn  bool
+	line   int
+	job    string
+	label  string
+	group  bool
+	warn   bool
+	unused bool
 }
 
 // describe is what a job runs on, as a finding names it.
@@ -61,8 +65,9 @@ func (f finding) describe() string {
 
 // run checks each workflow file in args and returns the exit code: 0 when
 // every runner label and group is allowed or can't be checked, 1 when one isn't
-// allowed or a file can't be read, 2 for a missing or bad flag. A label set
-// through an expression gets a warning, not a failure.
+// allowed, a file can't be read or an allow marker exempts nothing, 2 for a
+// missing or bad flag. A label set through an expression gets a warning, not a
+// failure.
 func run(args []string, stdout, stderr io.Writer) int {
 	p := policy{set: map[string]bool{}}
 	flags := flag.NewFlagSet("allowed-runners", flag.ContinueOnError)
@@ -79,7 +84,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	failed := false
+	failed, unneeded := false, false
 	for _, path := range flags.Args() {
 		findings, err := checkFile(path, p)
 		if err != nil {
@@ -88,6 +93,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		for _, f := range findings {
+			if f.unused {
+				_, _ = fmt.Fprintf(stdout, "%s:%d: %s\n", path, f.line, allow.Message(hook))
+				unneeded = true
+				continue
+			}
 			if f.warn {
 				_, _ = fmt.Fprintf(stdout, "%s:%d: warning: %s, an expression this hook can't check\n", path, f.line, f.describe())
 				continue
@@ -100,11 +110,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 			failed = true
 		}
 	}
-	if !failed {
-		return 0
+	if failed {
+		_, _ = fmt.Fprintf(stderr, "Allowed runners: %s. Use one of them, add the label to --allow, or put `# allowed-runners: allow` on the runs-on line of a job that has to run elsewhere.\n", strings.Join(p.names, ", "))
 	}
-	_, _ = fmt.Fprintf(stderr, "Allowed runners: %s. Use one of them, add the label to --allow, or put `# allowed-runners: allow` on the runs-on line of a job that has to run elsewhere.\n", strings.Join(p.names, ", "))
-	return 1
+	if unneeded {
+		_, _ = fmt.Fprintln(stderr, allow.Hint)
+	}
+	if failed || unneeded {
+		return 1
+	}
+	return 0
 }
 
 func checkFile(path string, p policy) ([]finding, error) {
@@ -118,83 +133,34 @@ func checkFile(path string, p policy) ([]finding, error) {
 // check returns every runner label and group in one workflow file that the
 // allow list doesn't have.
 func check(r io.Reader, p policy) ([]finding, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
+	root, err := yamlnode.Parse(r)
+	if err != nil {
 		return nil, err
 	}
 
+	m := allow.New(hook)
 	var findings []finding
-	_, jobs := yamlnode.Entry(yamlnode.Root(&doc), "jobs")
+	_, jobs := yamlnode.Entry(root, "jobs")
 	for name, job := range yamlnode.Pairs(jobs) {
-		// A job reused whole (`b: *a`) is reported at its own key.
-		var at *yaml.Node
-		if job.Kind == yaml.AliasNode {
-			at = name
-		}
-		// A job that calls a reusable workflow has no runs-on, so it has no
-		// labels.
-		key, runsOn := yamlnode.Entry(job, "runs-on")
+		key, runsOn, labels := runson.Of(name, job)
 		// The marker can sit on the runs-on line itself (where YAML attaches
 		// it to the key or to a flow list), on a block-list item's line, or
 		// on a reused job's `b: *a` line (where it attaches to the alias).
-		if allowed(job) || allowed(key) || allowed(runsOn) {
-			continue
-		}
-		for _, l := range labels(runsOn, at) {
-			if allowed(l.node) || allowed(l.at) {
+		onJob := []*yaml.Node{job, key, runsOn}
+		m.Note(onJob...)
+		for _, l := range labels {
+			m.Note(l.Node, l.At)
+			expression := strings.Contains(l.Node.Value, "${{")
+			if !expression && p.allows(l.Node.Value) {
 				continue
 			}
-			expression := strings.Contains(l.node.Value, "${{")
-			if expression || !p.allows(l.node.Value) {
-				findings = append(findings, finding{line: l.at.Line, job: name.Value, label: l.node.Value, group: l.group, warn: expression})
+			if !m.Exempt(slices.Concat(onJob, []*yaml.Node{l.Node, l.At})...) {
+				findings = append(findings, finding{line: l.At.Line, job: name.Value, label: l.Node.Value, group: l.Group, warn: expression})
 			}
 		}
 	}
+	for _, n := range m.Unused() {
+		findings = append(findings, finding{line: n.Line, unused: true})
+	}
 	return findings, nil
-}
-
-// label is one runner label or group name, after aliases are followed, and the
-// node a finding about it is reported at: the outermost alias it was reached
-// through, a reused job's key included, else the label itself. An allow marker
-// on either counts: one on the anchored label covers every use, one on an alias
-// that use only.
-type label struct {
-	node  *yaml.Node
-	at    *yaml.Node
-	group bool
-}
-
-func allowed(n *yaml.Node) bool {
-	return n != nil && strings.Contains(n.LineComment, allowMarker)
-}
-
-// labels flattens a runs-on value into its group name, if any, and its labels.
-// at is the outermost alias already passed through, or nil.
-func labels(runsOn, at *yaml.Node) []label {
-	if runsOn == nil {
-		return nil
-	}
-	switch runsOn.Kind {
-	case yaml.AliasNode:
-		return labels(runsOn.Alias, cmp.Or(at, runsOn))
-	case yaml.ScalarNode:
-		return []label{{node: runsOn, at: cmp.Or(at, runsOn)}}
-	case yaml.SequenceNode:
-		var all []label
-		for _, item := range runsOn.Content {
-			all = append(all, labels(item, at)...)
-		}
-		return all
-	default: // a {group, labels} mapping
-		_, g := yamlnode.Entry(runsOn, "group")
-		groups := labels(g, at)
-		for i := range groups {
-			groups[i].group = true
-		}
-		_, l := yamlnode.Entry(runsOn, "labels")
-		return append(groups, labels(l, at)...)
-	}
 }

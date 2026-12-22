@@ -14,6 +14,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zendern/pre-commit-hooks/internal/flaglist"
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
@@ -37,9 +38,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var names, ids, skip []string
 	flags := flag.NewFlagSet("require-hooks", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.Func("preset", "comma-separated presets whose hooks are required", appendList(&names))
-	flags.Func("ids", "comma-separated hook ids that are required", appendList(&ids))
-	flags.Func("skip", "comma-separated hook ids whose requirements are dropped", appendList(&skip))
+	flags.Func("preset", "comma-separated presets whose hooks are required", flaglist.Append(&names))
+	flags.Func("ids", "comma-separated hook ids that are required", flaglist.Append(&ids))
+	flags.Func("skip", "comma-separated hook ids whose requirements are dropped", flaglist.Append(&skip))
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -76,19 +77,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	_, _ = fmt.Fprintln(stderr, "Add the missing hooks to the config, or drop a requirement with --skip=<hook id>.")
 	return 1
-}
-
-// appendList is a flag.Func that adds each comma-separated item of a value to
-// dst, so a flag can be given a list, be repeated, or both.
-func appendList(dst *[]string) func(string) error {
-	return func(v string) error {
-		for item := range strings.SplitSeq(v, ",") {
-			if item = strings.TrimSpace(item); item != "" {
-				*dst = append(*dst, item)
-			}
-		}
-		return nil
-	}
 }
 
 // describe is the one-line report for a requirement a config doesn't meet.
@@ -207,14 +195,11 @@ func checkFile(path string, reqs []requirement) ([]requirement, error) {
 // (remote, local, builtin or meta). Aliases are followed.
 func hookIDs(r io.Reader) (map[string]bool, error) {
 	ids := map[string]bool{}
-	var doc yaml.Node
-	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return ids, nil
-		}
+	root, err := yamlnode.Parse(r)
+	if err != nil {
 		return nil, err
 	}
-	_, repos := yamlnode.Entry(yamlnode.Root(&doc), "repos")
+	_, repos := yamlnode.Entry(root, "repos")
 	for _, repo := range items(repos) {
 		_, hooks := yamlnode.Entry(repo, "hooks")
 		for _, hook := range items(hooks) {

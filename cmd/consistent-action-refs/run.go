@@ -13,10 +13,12 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zendern/pre-commit-hooks/internal/allow"
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
-const allowMarker = "consistent-action-refs: allow"
+// hook is this hook's name, which its allow marker starts with.
+const hook = "consistent-action-refs"
 
 // repo is the repository run reads with no file arguments: the working
 // directory, where pre-commit and prek run hooks. Tests swap it.
@@ -24,7 +26,10 @@ var repo fs.FS = os.DirFS(".")
 
 // ref is one remote `uses:`: where it is, the action (or reusable workflow)
 // and the version it names. With warn set it is an expression the hook can't
-// split, and value holds it whole.
+// split, and value holds it whole. With marked set an allow marker leaves it
+// out of the comparison: exempt are the nodes a marker can sit on, and markers
+// the file's markers, where the marker is recorded as used when the ref's
+// version differs from another use of the action.
 type ref struct {
 	path    string
 	line    int
@@ -32,11 +37,15 @@ type ref struct {
 	version string
 	value   string
 	warn    bool
+	marked  bool
+	exempt  []*yaml.Node
+	markers *allow.Markers
 }
 
 // run checks the repository's workflows and actions (see repoFiles) and every
 // file in args together, and returns the exit code: 0 when each action is
-// used at one version, 1 when one is used at several or a file can't be read.
+// used at one version, 1 when one is used at several, a file can't be read or
+// an allow marker exempts nothing.
 // Reading the whole repository means a commit that bumps an action in one
 // workflow is still compared with the workflows it doesn't touch; args add
 // files outside .github, such as an action repository's own action.yml.
@@ -53,13 +62,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	failed := false
 	var refs []ref
+	var scanned []scan
 	for _, file := range files {
-		found, err := checkFile(file)
+		found, markers, err := checkFile(file)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "%s: %v\n", file, err)
 			failed = true
 			continue
 		}
+		scanned = append(scanned, scan{file, markers})
 		for _, r := range found {
 			if r.warn {
 				_, _ = fmt.Fprintf(stdout, "%s:%d: warning: uses %q, an expression this hook can't check\n", file, r.line, r.value)
@@ -70,19 +81,46 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
+	// A marked ref is left out of the comparison. Its marker is needed when its
+	// version differs from any other use of the action, marked or not.
+	unmarked := slices.DeleteFunc(slices.Clone(refs), func(r ref) bool { return r.marked })
 	for _, r := range refs {
-		others := otherVersions(refs, r)
+		if r.marked {
+			if len(otherVersions(refs, r)) > 0 {
+				r.markers.Exempt(r.exempt...)
+			}
+			continue
+		}
+		others := otherVersions(unmarked, r)
 		if len(others) == 0 {
 			continue
 		}
 		_, _ = fmt.Fprintf(stdout, "%s:%d: %s@%s also used at %s\n", r.path, r.line, r.action, r.version, strings.Join(others, ", "))
 		failed = true
 	}
-	if !failed {
-		return 0
+	unneeded := false
+	for _, s := range scanned {
+		for _, n := range s.markers.Unused() {
+			_, _ = fmt.Fprintf(stdout, "%s:%d: %s\n", s.path, n.Line, allow.Message(hook))
+			unneeded = true
+		}
 	}
-	_, _ = fmt.Fprintln(stderr, "Pin each action to one version across the repository, or put `# consistent-action-refs: allow` on a uses: line that has to differ.")
-	return 1
+	if failed {
+		_, _ = fmt.Fprintln(stderr, "Pin each action to one version across the repository, or put `# consistent-action-refs: allow` on a uses: line that has to differ.")
+	}
+	if unneeded {
+		_, _ = fmt.Fprintln(stderr, allow.Hint)
+	}
+	if failed || unneeded {
+		return 1
+	}
+	return 0
+}
+
+// scan is one file read, and its allow markers.
+type scan struct {
+	path    string
+	markers *allow.Markers
 }
 
 // otherVersions returns, sorted, the versions other than r's that refs use r's
@@ -99,38 +137,37 @@ func otherVersions(refs []ref, r ref) []string {
 	return others
 }
 
-func checkFile(file string) ([]ref, error) {
+func checkFile(file string) ([]ref, *allow.Markers, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return check(bytes.NewReader(data))
 }
 
 // check returns every remote `uses:` in one workflow or action metadata file,
-// in file order: jobs.<id>.uses, jobs.<id>.steps[*].uses and runs.steps[*].uses.
-func check(r io.Reader) ([]ref, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
-		return nil, err
+// in file order: jobs.<id>.uses, jobs.<id>.steps[*].uses and runs.steps[*].uses,
+// and the file's allow markers. Whether a marker on a ref with a version is
+// needed is up to run, which sees every file.
+func check(r io.Reader) ([]ref, *allow.Markers, error) {
+	markers := allow.New(hook)
+	root, err := yamlnode.Parse(r)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	var refs []ref
-	root := yamlnode.Root(&doc)
 	_, jobs := yamlnode.Entry(root, "jobs")
 	for _, job := range yamlnode.Pairs(jobs) {
 		via := through(nil, job)
 		_, uses := yamlnode.Entry(job, "uses")
-		refs = appendRef(refs, uses, via)
+		refs = appendRef(refs, uses, via, markers)
 		_, steps := yamlnode.Entry(job, "steps")
-		refs = appendSteps(refs, steps, via)
+		refs = appendSteps(refs, steps, via, markers)
 	}
 	_, runs := yamlnode.Entry(root, "runs")
 	_, steps := yamlnode.Entry(runs, "steps")
-	return appendSteps(refs, steps, through(nil, runs)), nil
+	return appendSteps(refs, steps, through(nil, runs), markers), markers, nil
 }
 
 // through returns via, the aliases passed through so far (outermost first),
@@ -143,7 +180,7 @@ func through(via []*yaml.Node, n *yaml.Node) []*yaml.Node {
 }
 
 // appendSteps appends the ref of each step in a steps list.
-func appendSteps(refs []ref, steps *yaml.Node, via []*yaml.Node) []ref {
+func appendSteps(refs []ref, steps *yaml.Node, via []*yaml.Node, markers *allow.Markers) []ref {
 	via = through(via, steps)
 	list := yamlnode.Resolve(steps)
 	if list == nil {
@@ -151,30 +188,32 @@ func appendSteps(refs []ref, steps *yaml.Node, via []*yaml.Node) []ref {
 	}
 	for _, step := range list.Content {
 		_, uses := yamlnode.Entry(step, "uses")
-		refs = appendRef(refs, uses, through(via, step))
+		refs = appendRef(refs, uses, through(via, step), markers)
 	}
 	return refs
 }
 
-// appendRef appends the ref a `uses:` value names, unless it is exempt or has
-// no version to compare. It is reported where it is used: the outermost alias
-// it was reached through (a reused job's alias sits on the job's key line),
-// else its own line. An allow marker on the value or on any of those aliases
-// leaves it out.
-func appendRef(refs []ref, uses *yaml.Node, via []*yaml.Node) []ref {
+// appendRef appends the ref a `uses:` value names, unless it has no version to
+// compare. It is reported where it is used: the outermost alias it was reached
+// through (a reused job's alias sits on the job's key line), else its own line.
+// An allow marker on the value or on any of those aliases marks it, which
+// leaves it out of the comparison, or drops an expression's warning.
+func appendRef(refs []ref, uses *yaml.Node, via []*yaml.Node, markers *allow.Markers) []ref {
 	if uses == nil {
 		return refs
 	}
 	via = through(via, uses)
 	value := yamlnode.Resolve(uses)
-	if allowed(value) || slices.ContainsFunc(via, allowed) {
-		return refs
-	}
+	exempt := append([]*yaml.Node{value}, via...)
+	markers.Note(exempt...)
 	at := value
 	if len(via) > 0 {
 		at = via[0]
 	}
 	if strings.Contains(value.Value, "${{") {
+		if markers.Exempt(exempt...) {
+			return refs
+		}
 		return append(refs, ref{line: at.Line, value: value.Value, warn: true})
 	}
 	action, version, found := strings.Cut(value.Value, "@")
@@ -184,17 +223,14 @@ func appendRef(refs []ref, uses *yaml.Node, via []*yaml.Node) []ref {
 	// A quoted value can carry what reads as a comment; a git ref has no
 	// spaces, so it ends at the first one.
 	version, _, _ = strings.Cut(strings.TrimSpace(version), " ")
-	return append(refs, ref{line: at.Line, action: action, version: version})
+	marked := slices.ContainsFunc(exempt, markers.On)
+	return append(refs, ref{line: at.Line, action: action, version: version, marked: marked, exempt: exempt, markers: markers})
 }
 
 // isLocal reports whether a uses value names something with no version of its
 // own: an action or workflow in this repository, or a Docker image.
 func isLocal(v string) bool {
 	return strings.HasPrefix(v, "./") || strings.HasPrefix(v, "$/") || strings.HasPrefix(v, "docker://")
-}
-
-func allowed(n *yaml.Node) bool {
-	return strings.Contains(n.LineComment, allowMarker)
 }
 
 // repoFiles lists, sorted, every workflow in .github/workflows and every

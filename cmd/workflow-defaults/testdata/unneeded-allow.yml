@@ -1,0 +1,8 @@
+on:
+  pull_request: # workflow-defaults: allow
+    types: [opened, synchronize, reopened, labeled]
+permissions: {} # workflow-defaults: allow
+concurrency: # workflow-defaults: allow
+  group: ci
+  cancel-in-progress: true
+jobs: {}

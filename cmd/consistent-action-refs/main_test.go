@@ -13,6 +13,8 @@ import (
 	"testing/fstest"
 )
 
+const allowHint = "Remove each allow marker that is not needed: the line passes without it, and a marker left in place would hide a later problem there.\n"
+
 const hint = "Pin each action to one version across the repository, or put `# consistent-action-refs: allow` on a uses: line that has to differ.\n"
 
 func paths(files ...string) []string {
@@ -28,8 +30,9 @@ func TestRunConsistent(t *testing.T) {
 		{"ci.yml", "release.yml"},
 		// Skipped refs don't count, whatever their versions.
 		{"skipped.yml", "skipped-other.yml"},
-		// Marked refs don't count either.
-		{"ci.yml", "allow-marker.yml"},
+		// Marked refs don't count either. Each marker here is needed: its
+		// version differs from another use of the action.
+		{"ci.yml", "allow-marker.yml", "reusable-v1.yml"},
 		// A quoted value's comment-like tail and spaces aren't part of the
 		// version.
 		{"ci.yml", "quoted.yml"},
@@ -46,6 +49,49 @@ func TestRunConsistent(t *testing.T) {
 				t.Fatalf("code %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+func TestRunUnneededAllow(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	args := paths("ci.yml", "unneeded-allow.yml")
+	unneeded := args[1]
+
+	code := run(args, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	// setup-go@v4 differs from ci.yml's v5, and the expression's warning is
+	// dropped, so those markers are needed. The others match every other use,
+	// or name nothing with a version.
+	marker := `: "# consistent-action-refs: allow" is not needed` + "\n"
+	if want := unneeded + ":2" + marker + unneeded + ":7" + marker + unneeded + ":9" + marker + unneeded + ":10" + marker; stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), allowHint)
+	}
+}
+
+func TestRunUnneededAllowAndDrift(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	args := paths("ci.yml", "unneeded-and-drift.yml")
+	ci, drift := args[0], args[1]
+
+	code := run(args, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	want := ci + ":5: actions/checkout@v4 also used at v3\n" +
+		drift + ":5: actions/checkout@v3 also used at v4\n" +
+		drift + `:6: "# consistent-action-refs: allow" is not needed` + "\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != hint+allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), hint+allowHint)
 	}
 }
 
@@ -202,7 +248,13 @@ func TestCheck(t *testing.T) {
 			"warn actions/checkout@${{ inputs.ref }} 5",
 			"warn ${{ inputs.workflow }} 8",
 		}},
-		{"allow-marker.yml", nil},
+		// Marked refs are returned for run to judge whether each marker is
+		// needed.
+		{"allow-marker.yml", []string{
+			"marked actions/checkout v5 5",
+			"marked actions/setup-go v4 6",
+			"marked octo-org/shared/.github/workflows/ci.yml v2 8",
+		}},
 		{"quoted.yml", []string{
 			"actions/checkout v4 5",
 			"actions/setup-go v5 6",
@@ -222,7 +274,15 @@ func TestCheck(t *testing.T) {
 		}},
 		// A marker on an alias leaves out that use; one on the anchor, every
 		// use.
-		{"alias-allow.yml", []string{"actions/setup-go v4 9", "actions/checkout v3 20"}},
+		{"alias-allow.yml", []string{
+			"actions/setup-go v4 9",
+			"marked actions/setup-go v4 10",
+			"marked actions/setup-go v4 13",
+			"marked actions/setup-go v4 17",
+			"marked actions/checkout v3 18",
+			"marked actions/checkout v2 19",
+			"actions/checkout v3 20",
+		}},
 		{"alias-runs.yml", []string{"actions/setup-go v4 5"}},
 		{"empty.yml", nil},
 		{"no-steps.yml", nil},
@@ -230,13 +290,16 @@ func TestCheck(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
-			refs, err := checkFile(filepath.Join("testdata", tt.file))
+			refs, _, err := checkFile(filepath.Join("testdata", tt.file))
 			if err != nil {
 				t.Fatalf("check: %v", err)
 			}
 			var got []string
 			for _, r := range refs {
 				g := fmt.Sprint(r.action, " ", r.version, " ", r.line)
+				if r.marked {
+					g = "marked " + g
+				}
 				if r.warn {
 					g = fmt.Sprint("warn ", r.value, " ", r.line)
 				}
@@ -250,7 +313,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestCheckInvalidYAML(t *testing.T) {
-	if _, err := check(strings.NewReader("jobs: [unclosed")); err == nil {
+	if _, _, err := check(strings.NewReader("jobs: [unclosed")); err == nil {
 		t.Fatal("want an error for invalid YAML")
 	}
 }

@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/zendern/pre-commit-hooks/internal/flaglist"
 )
 
 // configNames are the mise config files a directory can own, relative to it.
@@ -64,9 +66,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("mise-settings", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.BoolVar(&p.locked, "locked", false, "require [settings] locked = true and a lockfile")
-	flags.Func("tasks", "comma-separated tasks a root config must define", appendList(&p.tasks))
-	flags.Func("project-tasks", "comma-separated tasks each monorepo project must define", appendList(&p.projectTasks))
-	flags.Func("forbid", "comma-separated files that must not exist beside the config", appendList(&p.forbid))
+	flags.Func("tasks", "comma-separated tasks a root config must define", flaglist.Append(&p.tasks))
+	flags.Func("project-tasks", "comma-separated tasks each monorepo project must define", flaglist.Append(&p.projectTasks))
+	flags.Func("forbid", "comma-separated files that must not exist beside the config", flaglist.Append(&p.forbid))
 	flags.BoolVar(&p.configRoots, "config-roots", false, "require [monorepo] config_roots to list every project")
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -104,19 +106,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "To fix: %s.\n", strings.Join(todo, "; "))
 	}
 	return 1
-}
-
-// appendList is a flag.Func that adds each comma-separated item of a value to
-// dst, so a flag can be given a list, be repeated, or both.
-func appendList(dst *[]string) func(string) error {
-	return func(v string) error {
-		for item := range strings.SplitSeq(v, ",") {
-			if item = strings.TrimSpace(item); item != "" {
-				*dst = append(*dst, item)
-			}
-		}
-		return nil
-	}
 }
 
 // check returns every way one config file breaks the policy, in flag order:

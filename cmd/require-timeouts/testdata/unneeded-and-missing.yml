@@ -1,0 +1,5 @@
+jobs:
+  a:
+    runs-on: x
+  b: # require-timeouts: allow
+    timeout-minutes: 5

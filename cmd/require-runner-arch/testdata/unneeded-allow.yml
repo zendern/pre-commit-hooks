@@ -1,0 +1,19 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04-arm # require-runner-arch: allow
+  b:
+    runs-on: ubuntu-24.04 # require-runner-arch: allow
+  c:
+    runs-on: [self-hosted, linux] # require-runner-arch: allow
+  d:
+    runs-on:
+      - ubuntu-24.04-arm # require-runner-arch: allow
+      - ubuntu-24.04 # require-runner-arch: allow
+  e:
+    runs-on: # require-runner-arch: allow
+      group: x64-group # require-runner-arch: allow
+      labels: ubuntu-24.04-arm
+  f:
+    runs-on: arc-runner # require-runner-arch: allow
+  g:
+    runs-on: ubuntu-slim # require-runner-arch: allow

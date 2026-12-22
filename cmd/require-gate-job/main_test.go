@@ -13,6 +13,11 @@ import (
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
+const (
+	allowHint = "Remove each allow marker that is not needed: the line passes without it, and a marker left in place would hide a later problem there.\n"
+	unneeded  = `"# require-gate-job: allow" is not needed`
+)
+
 const hint = "A job left out of the gate's needs never blocks a merge: the ruleset waits only for the gate.\n"
 
 func TestRunClean(t *testing.T) {
@@ -115,6 +120,41 @@ func TestRunWarningThenFinding(t *testing.T) {
 	}
 }
 
+func TestRunUnneededAllow(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-allow.yml")
+
+	code := run([]string{"--job=ci", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	if want := path + ":3: " + unneeded + "\n" + path + ":7: " + unneeded + "\n" + path + ":10: " + unneeded + "\n"; stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), allowHint)
+	}
+}
+
+func TestRunUnneededAllowAndMissing(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-and-missing.yml")
+
+	code := run([]string{"--job=ci", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	want := path + `:3: job "test" is not in "ci" needs` + "\n" + path + ":5: " + unneeded + "\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != hint+allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), hint+allowHint)
+	}
+}
+
 func TestRunMissingFileStillChecksTheRest(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	missing := filepath.Join("testdata", "missing.yml")
@@ -189,6 +229,11 @@ func TestCheck(t *testing.T) {
 		{"dependents.yml", nil, []string{`18 job "stray" is not in "ci" needs`}},
 		{"cycle.yml", nil, []string{`12 job "d" is not in "ci" needs`, `15 job "e" is not in "ci" needs`}},
 		{"allow-marker.yml", nil, nil},
+		// A marker that exempts nothing is reported: lint is in the gate's
+		// needs, deploy waits for the gate, and a marker on the gate itself
+		// never exempts anything. bench's is used.
+		{"unneeded-allow.yml", nil, []string{`3 ` + unneeded, `7 ` + unneeded, `10 ` + unneeded}},
+		{"unneeded-allow.yml", []string{"deploy"}, []string{`3 ` + unneeded, `7 ` + unneeded, `10 ` + unneeded}},
 		{"after-gate.yml", nil, []string{
 			`12 job "publish" is not in "ci" needs`,
 			`15 job "docs" is not in "ci" needs`,
