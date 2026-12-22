@@ -17,7 +17,8 @@
 //
 // Other workflows are skipped. A needs set through an expression (${{ ... }})
 // can't be resolved, so it gets a warning and doesn't fail the hook. A job
-// whose key line ends in `# require-gate-job: allow` is exempt.
+// whose key line ends in `# require-gate-job: allow` is exempt, and a marker
+// that exempts nothing fails the hook.
 package main
 
 import "os"

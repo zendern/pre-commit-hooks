@@ -1,0 +1,4 @@
+on: push # workflow-defaults: allow
+permissions: # workflow-defaults: allow
+  contents: write
+jobs: {}

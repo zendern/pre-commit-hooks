@@ -1,0 +1,19 @@
+jobs:
+  a: # require-timeouts: allow
+    timeout-minutes: 10
+    steps:
+      - run: make # require-timeouts: allow
+        timeout-minutes: 5
+      - run: test # require-timeouts: allow
+  b: # require-timeouts: allow
+    uses: ./.github/workflows/w.yml
+  c:
+    runs-on: x
+    timeout-minutes: 10
+    steps:
+      - name: build # require-timeouts: allow
+        timeout-minutes: 20
+      - run: lint # require-timeouts: allow
+        timeout-minutes: 1
+  d: # require-timeouts: allow
+    runs-on: x

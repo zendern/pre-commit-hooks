@@ -8,7 +8,8 @@
 // given: steps and reusable-workflow calls in workflows, and steps in
 // composite actions' action.yml. Local actions (./...), Docker images (docker://...) and actions in
 // the same repository ($/...) have no version to compare, so they are skipped.
-// A `uses:` whose line ends in `# consistent-action-refs: allow` is left out.
+// A `uses:` whose line ends in `# consistent-action-refs: allow` is left out,
+// and the hook fails when that marker's version matches every other use.
 package main
 
 import "os"

@@ -12,11 +12,13 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zendern/pre-commit-hooks/internal/allow"
 	"github.com/zendern/pre-commit-hooks/internal/flaglist"
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
-const allowMarker = "require-gate-job: allow"
+// hook is this hook's name, which its allow marker starts with.
+const hook = "require-gate-job"
 
 // policy is what the flags ask for: the gate job's name, and the jobs that
 // must run after it.
@@ -26,16 +28,19 @@ type policy struct {
 }
 
 // finding is one problem with a workflow's gate, or with warn set one the hook
-// can't check, which doesn't fail the hook.
+// can't check, which doesn't fail the hook. With unused set it is an allow
+// marker that exempts nothing.
 type finding struct {
-	line int
-	text string
-	warn bool
+	line   int
+	text   string
+	warn   bool
+	unused bool
 }
 
 // run checks each workflow file in args and returns the exit code: 0 when every
-// pull request workflow's gate needs the jobs it should, 1 when one does not or
-// a file can't be read, 2 for a bad or missing flag.
+// pull request workflow's gate needs the jobs it should, 1 when one does not, a
+// file can't be read or an allow marker exempts nothing, 2 for a bad or missing
+// flag.
 func run(args []string, stdout, stderr io.Writer) int {
 	var p policy
 	flags := flag.NewFlagSet("require-gate-job", flag.ContinueOnError)
@@ -54,7 +59,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	failed := false
+	failed, unneeded := false, false
 	for _, path := range flags.Args() {
 		findings, err := checkFile(path, p)
 		if err != nil {
@@ -63,6 +68,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		for _, f := range findings {
+			if f.unused {
+				_, _ = fmt.Fprintf(stdout, "%s:%d: %s\n", path, f.line, f.text)
+				unneeded = true
+				continue
+			}
 			if f.warn {
 				_, _ = fmt.Fprintf(stdout, "%s:%d: warning: %s\n", path, f.line, f.text)
 				continue
@@ -71,11 +81,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 			failed = true
 		}
 	}
-	if !failed {
-		return 0
+	if failed {
+		_, _ = fmt.Fprintln(stderr, "A job left out of the gate's needs never blocks a merge: the ruleset waits only for the gate.")
 	}
-	_, _ = fmt.Fprintln(stderr, "A job left out of the gate's needs never blocks a merge: the ruleset waits only for the gate.")
-	return 1
+	if unneeded {
+		_, _ = fmt.Fprintln(stderr, allow.Hint)
+	}
+	if failed || unneeded {
+		return 1
+	}
+	return 0
 }
 
 func checkFile(path string, p policy) ([]finding, error) {
@@ -108,9 +123,12 @@ func check(r io.Reader, p policy) ([]finding, error) {
 		return []finding{{line: line, text: fmt.Sprintf("no %q gate job", p.gate)}}, nil
 	}
 
+	m := allow.New(hook)
 	var findings []finding
 	for _, name := range w.order {
 		j := w.jobs[name]
+		// A marker on the gate exempts nothing: the gate is never left out.
+		m.Note(j.key, j.value)
 		if name == p.gate {
 			if !runsAlways(j.value) {
 				findings = append(findings, finding{line: j.key.Line, text: fmt.Sprintf(
@@ -121,29 +139,38 @@ func check(r io.Reader, p policy) ([]finding, error) {
 			}
 			continue
 		}
-		if allowed(j.key) || allowed(j.value) {
-			continue
+		for _, f := range w.checkJob(j, gate, p) {
+			if !m.Exempt(j.key, j.value) {
+				findings = append(findings, f)
+			}
 		}
-		if slices.Contains(p.after, name) {
-			findings = append(findings, checkAfterGate(j, p.gate)...)
-			continue
-		}
-		// With an expression in the gate's needs, any job may be in it.
-		if gate.expression != nil || slices.Contains(gate.needs, name) {
-			continue
-		}
-		waits, unknown := w.waitsFor(name, p.gate, map[string]bool{})
-		if waits {
-			continue
-		}
-		if unknown {
-			findings = append(findings, finding{line: j.key.Line, warn: true, text: fmt.Sprintf(
-				"job %q is not in %q needs, but may wait for it through an expression this hook can't check", name, p.gate)})
-			continue
-		}
-		findings = append(findings, finding{line: j.key.Line, text: fmt.Sprintf("job %q is not in %q needs", name, p.gate)})
+	}
+	for _, n := range m.Unused() {
+		findings = append(findings, finding{line: n.Line, text: allow.Message(hook), unused: true})
 	}
 	return findings, nil
+}
+
+// checkJob returns what is wrong with how one job other than the gate relates
+// to it, as if the job had no allow marker.
+func (w workflow) checkJob(j, gate *job, p policy) []finding {
+	name := j.key.Value
+	if slices.Contains(p.after, name) {
+		return checkAfterGate(j, p.gate)
+	}
+	// With an expression in the gate's needs, any job may be in it.
+	if gate.expression != nil || slices.Contains(gate.needs, name) {
+		return nil
+	}
+	waits, unknown := w.waitsFor(name, p.gate, map[string]bool{})
+	if waits {
+		return nil
+	}
+	if unknown {
+		return []finding{{line: j.key.Line, warn: true, text: fmt.Sprintf(
+			"job %q is not in %q needs, but may wait for it through an expression this hook can't check", name, p.gate)}}
+	}
+	return []finding{{line: j.key.Line, text: fmt.Sprintf("job %q is not in %q needs", name, p.gate)}}
 }
 
 // checkAfterGate reports a job that must run after the gate but doesn't need it.
@@ -193,10 +220,6 @@ func runsAlways(job *yaml.Node) bool {
 	}
 	s := strings.Join(strings.Fields(v.Value), "")
 	return strings.Contains(s, "always()") || strings.Contains(s, "!cancelled()")
-}
-
-func allowed(n *yaml.Node) bool {
-	return n != nil && strings.Contains(n.LineComment, allowMarker)
 }
 
 // job is one job of a workflow and the jobs it needs.

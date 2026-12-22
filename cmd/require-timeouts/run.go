@@ -7,19 +7,23 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zendern/pre-commit-hooks/internal/allow"
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
-const allowMarker = "require-timeouts: allow"
+// hook is this hook's name, which its allow marker starts with.
+const hook = "require-timeouts"
 
 // finding is one job or step with no timeout (step is empty for a job), or,
 // when stepTimeout is set, a step whose timeout is not below its job's, or, when
 // expression is set, a timeout the hook can't check, which is only a warning.
+// With unused set it is an allow marker that exempts nothing.
 type finding struct {
 	line        int
 	job         string
@@ -27,11 +31,12 @@ type finding struct {
 	stepTimeout float64
 	jobTimeout  float64
 	expression  string
+	unused      bool
 }
 
 // run checks each workflow file in args and returns the exit code: 0 when every
-// job (and with --steps every step) has a timeout, 1 when one does not or a
-// file can't be read, 2 for a bad flag.
+// job (and with --steps every step) has a timeout, 1 when one does not, a file
+// can't be read or an allow marker exempts nothing, 2 for a bad flag.
 func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("require-timeouts", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -40,7 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	failed := false
+	failed, unneeded := false, false
 	for _, path := range flags.Args() {
 		findings, err := checkFile(path, *steps)
 		if err != nil {
@@ -49,20 +54,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		for _, f := range findings {
+			if f.unused {
+				_, _ = fmt.Fprintf(stdout, "%s:%d: %s\n", path, f.line, allow.Message(hook))
+				unneeded = true
+				continue
+			}
 			_, _ = fmt.Fprintln(stdout, describe(path, f))
 			if f.expression == "" {
 				failed = true
 			}
 		}
 	}
-	if !failed {
-		return 0
+	if failed {
+		_, _ = fmt.Fprintln(stderr, "Set timeout-minutes so a hung run is cancelled before GitHub's 6-hour default.")
+		if *steps {
+			_, _ = fmt.Fprintln(stderr, "Keep each step's timeout-minutes below its job's, or the job is cancelled first.")
+		}
 	}
-	_, _ = fmt.Fprintln(stderr, "Set timeout-minutes so a hung run is cancelled before GitHub's 6-hour default.")
-	if *steps {
-		_, _ = fmt.Fprintln(stderr, "Keep each step's timeout-minutes below its job's, or the job is cancelled first.")
+	if unneeded {
+		_, _ = fmt.Fprintln(stderr, allow.Hint)
 	}
-	return 1
+	if failed || unneeded {
+		return 1
+	}
+	return 0
 }
 
 // describe is the one-line report for a finding.
@@ -101,28 +116,36 @@ func check(r io.Reader, steps bool) ([]finding, error) {
 		return nil, err
 	}
 
+	m := allow.New(hook)
 	var findings []finding
 	_, jobs := yamlnode.Entry(root, "jobs")
 	for name, job := range yamlnode.Pairs(jobs) {
 		// Aliases are followed, and a finding is reported where the value is
 		// used: the job's key for a job reused whole (`b: *a`), else the
 		// outermost alias passed through. An allow marker on the anchored job
-		// or step covers every use, one on an alias that use only.
-		if yamlnode.Resolve(job).Kind != yaml.MappingNode || allowed(name) || allowed(job) {
+		// or step covers every use, one on an alias that use only. A marker on
+		// a job covers its steps too.
+		onJob := []*yaml.Node{name, job}
+		m.Note(onJob...)
+		if yamlnode.Resolve(job).Kind != yaml.MappingNode {
 			continue
 		}
 		if _, uses := yamlnode.Entry(job, "uses"); uses != nil {
 			continue
 		}
+		var jobFindings []finding
 		if !hasTimeout(job) {
-			findings = append(findings, finding{line: name.Line, job: name.Value})
+			jobFindings = append(jobFindings, finding{line: name.Line, job: name.Value})
 		}
 		if e := timeoutExpression(job); e != "" {
-			findings = append(findings, finding{line: name.Line, job: name.Value, expression: e})
+			jobFindings = append(jobFindings, finding{line: name.Line, job: name.Value, expression: e})
 		}
-		if !steps {
-			continue
+		for _, f := range jobFindings {
+			if !m.Exempt(onJob...) {
+				findings = append(findings, f)
+			}
 		}
+
 		var at *yaml.Node
 		if job.Kind == yaml.AliasNode {
 			at = name
@@ -138,27 +161,38 @@ func check(r io.Reader, steps bool) ([]finding, error) {
 		jobTimeout, jobLiteral := literalTimeout(job)
 		for i, item := range list.Content {
 			step := yamlnode.Resolve(item)
-			if step.Kind != yaml.MappingNode || allowed(item) || allowedStep(step) {
+			// Without --steps no step is checked, so no step marker is needed.
+			onStep := stepMarkers(item, step)
+			m.Note(onStep...)
+			if !steps || step.Kind != yaml.MappingNode {
 				continue
 			}
-			line := cmp.Or(at, item).Line
-			if !hasTimeout(step) {
-				findings = append(findings, finding{line: line, job: name.Value, step: stepLabel(step, i)})
-				continue
-			}
-			if e := timeoutExpression(step); e != "" {
-				findings = append(findings, finding{line: line, job: name.Value, step: stepLabel(step, i), expression: e})
-				continue
-			}
-			if stepTimeout, ok := literalTimeout(step); ok && jobLiteral && jobTimeout > 0 && stepTimeout >= jobTimeout {
-				findings = append(findings, finding{
-					line: line, job: name.Value, step: stepLabel(step, i),
-					stepTimeout: stepTimeout, jobTimeout: jobTimeout,
-				})
+			f, found := checkStep(step, stepLabel(step, i), jobTimeout, jobLiteral)
+			if found && !m.Exempt(slices.Concat(onJob, onStep)...) {
+				f.line, f.job = cmp.Or(at, item).Line, name.Value
+				findings = append(findings, f)
 			}
 		}
 	}
+	for _, n := range m.Unused() {
+		findings = append(findings, finding{line: n.Line, unused: true})
+	}
 	return findings, nil
+}
+
+// checkStep returns what is wrong with one step's timeout, if anything: there
+// is none, it is an expression, or it is not below its job's literal one.
+func checkStep(step *yaml.Node, label string, jobTimeout float64, jobLiteral bool) (finding, bool) {
+	if !hasTimeout(step) {
+		return finding{step: label}, true
+	}
+	if e := timeoutExpression(step); e != "" {
+		return finding{step: label, expression: e}, true
+	}
+	if stepTimeout, ok := literalTimeout(step); ok && jobLiteral && jobTimeout > 0 && stepTimeout >= jobTimeout {
+		return finding{step: label, stepTimeout: stepTimeout, jobTimeout: jobTimeout}, true
+	}
+	return finding{}, false
 }
 
 // hasTimeout reports whether a job or step sets timeout-minutes to something
@@ -192,20 +226,15 @@ func literalTimeout(m *yaml.Node) (float64, bool) {
 	return n, err == nil
 }
 
-// allowedStep looks for the marker on a step's first line, where YAML attaches
-// it to the step, its first key, or that key's value.
-func allowedStep(step *yaml.Node) bool {
-	if allowed(step) {
-		return true
-	}
+// stepMarkers are the nodes a step's allow marker can sit on: the list item as
+// written (an alias, for a reused step), and the step's first line, where YAML
+// attaches it to the step, its first key, or that key's value.
+func stepMarkers(item, step *yaml.Node) []*yaml.Node {
+	nodes := []*yaml.Node{item, step}
 	for k, v := range yamlnode.Pairs(step) {
-		return allowed(k) || allowed(v)
+		return append(nodes, k, v)
 	}
-	return false
-}
-
-func allowed(n *yaml.Node) bool {
-	return n != nil && strings.Contains(n.LineComment, allowMarker)
+	return nodes
 }
 
 // stepLabel names a step for output: its name, id or uses, else its 1-based

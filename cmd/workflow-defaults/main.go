@@ -15,6 +15,7 @@
 // so it gets a warning and doesn't fail the hook. A file whose on: line ends in
 // `# workflow-defaults: allow` is skipped; the same marker on the permissions:,
 // concurrency:, pull_request: or pull_request_target: line exempts that check.
+// A marker that exempts nothing fails the hook.
 package main
 
 import "os"

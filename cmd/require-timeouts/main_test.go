@@ -10,6 +10,7 @@ import (
 
 const (
 	hint      = "Set timeout-minutes so a hung run is cancelled before GitHub's 6-hour default.\n"
+	allowHint = "Remove each allow marker that is not needed: the line passes without it, and a marker left in place would hide a later problem there.\n"
 	stepsHint = "Keep each step's timeout-minutes below its job's, or the job is cancelled first.\n"
 )
 
@@ -148,6 +149,43 @@ func TestRunUnknownFlag(t *testing.T) {
 	}
 }
 
+func TestRunUnneededAllow(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-allow.yml")
+
+	code := run([]string{"--steps", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	marker := `: "# require-timeouts: allow" is not needed` + "\n"
+	if want := path + ":5" + marker + path + ":8" + marker + path + ":16" + marker; stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), allowHint)
+	}
+}
+
+func TestRunUnneededAllowAndMissing(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-and-missing.yml")
+
+	code := run([]string{path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	want := path + `:2: job "a" has no timeout-minutes` + "\n" +
+		path + `:4: "# require-timeouts: allow" is not needed` + "\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != hint+allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), hint+allowHint)
+	}
+}
+
 func TestCheck(t *testing.T) {
 	tests := []struct {
 		file  string // in testdata/
@@ -161,7 +199,8 @@ func TestCheck(t *testing.T) {
 		{"expression-timeout.yml", false, []string{"warn a - 2"}},
 		{"expression-allow.yml", false, nil},
 		{"alias-expression.yml", false, []string{"warn a - 4"}},
-		{"step-timeout-expression.yml", false, nil},
+		// Without --steps no step is checked, so a step's marker is not needed.
+		{"step-timeout-expression.yml", false, []string{"unused 7"}},
 		{"step-timeout-expression.yml", true, []string{"warn a #1 5"}},
 		{"expression-and-missing.yml", false, []string{"warn a - 2", "b - 4"}},
 		{"empty-timeout.yml", false, []string{"a - 2"}},
@@ -189,6 +228,12 @@ func TestCheck(t *testing.T) {
 			`a "actions/checkout@v5" 6`, `b "actions/checkout@v5" 10`, `c "actions/checkout@v5" 15`,
 		}},
 		{"alias-allow.yml", false, []string{"test - 2"}},
+		// A marker that exempts nothing is reported. A job's marker exempts
+		// its steps too, so here a's is used through its second step.
+		// A job that isn't a mapping is skipped, and the next one still checked.
+		{"job-not-a-mapping.yml", false, []string{"b - 3"}},
+		{"unneeded-allow.yml", true, []string{"unused 5", "unused 8", "unused 16"}},
+		{"unneeded-allow.yml", false, []string{"unused 2", "unused 5", "unused 7", "unused 8", "unused 14", "unused 16"}},
 	}
 
 	for _, tt := range tests {
@@ -209,6 +254,9 @@ func TestCheck(t *testing.T) {
 				}
 				if f.expression != "" {
 					g = "warn " + g
+				}
+				if f.unused {
+					g = fmt.Sprint("unused ", f.line)
 				}
 				got = append(got, g)
 			}

@@ -11,6 +11,7 @@ import (
 
 const (
 	armHint    = "Use an arm64 runner label (e.g. ubuntu-24.04-arm), or put `# require-runner-arch: allow` on the runs-on line of a job that has to stay on another architecture.\n"
+	allowHint  = "Remove each allow marker that is not needed: the line passes without it, and a marker left in place would hide a later problem there.\n"
 	x64Hint    = "Use an x64 runner label (e.g. ubuntu-24.04), or put `# require-runner-arch: allow` on the runs-on line of a job that has to stay on another architecture.\n"
 	customHint = "A custom runner counts as arm64 only when one of its labels matches --custom-label-matcher \"^arc-arm-\".\n"
 )
@@ -176,6 +177,43 @@ func TestRunBadFlags(t *testing.T) {
 	}
 }
 
+func TestRunUnneededAllow(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-allow.yml")
+
+	code := run([]string{"--arch=arm64", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	marker := `: "# require-runner-arch: allow" is not needed` + "\n"
+	if want := path + ":3" + marker + path + ":10" + marker + path + ":13" + marker + path + ":14" + marker; stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), allowHint)
+	}
+}
+
+func TestRunUnneededAllowAndWrongArch(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-and-wrong-arch.yml")
+
+	code := run([]string{"--arch=arm64", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	want := path + `:3: job "a" runs on "ubuntu-24.04"` + "\n" +
+		path + `:5: "# require-runner-arch: allow" is not needed` + "\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != armHint+allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), armHint+allowHint)
+	}
+}
+
 func TestCheck(t *testing.T) {
 	arc := regexp.MustCompile("^arc-arm-")
 	arcX64 := regexp.MustCompile("^arc-x64-")
@@ -261,7 +299,16 @@ func TestCheck(t *testing.T) {
 			"g macos-15 15",
 			"warn h ${{ matrix.os }} 17",
 			"warn o self-hosted, ${{ matrix.os }} 35",
+			// k and l match --custom-label-matcher, so their markers exempt
+			// nothing under this policy.
+			"unused 23",
+			"unused 27",
 		}},
+		// A marker that exempts nothing under the policy is reported, wherever
+		// the hook looks for one; one that silences a warning is used. An
+		// x64-only job such as ubuntu-slim needs its marker under arm64 only.
+		{"unneeded-allow.yml", arm64, nil, []string{"unused 3", "unused 10", "unused 13", "unused 14"}},
+		{"unneeded-allow.yml", x64, nil, []string{"unused 5", "unused 11", "unused 14", "unused 19"}},
 		// GitHub's labels are case-insensitive.
 		{"label-case.yml", arm64, nil, []string{
 			"a Ubuntu-24.04 3",
@@ -296,6 +343,9 @@ func TestCheck(t *testing.T) {
 				g := fmt.Sprint(f.job, " ", f.label, " ", f.line)
 				if f.warn {
 					g = "warn " + g
+				}
+				if f.unused {
+					g = fmt.Sprint("unused ", f.line)
 				}
 				got = append(got, g)
 			}

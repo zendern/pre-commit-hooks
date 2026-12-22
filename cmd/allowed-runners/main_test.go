@@ -9,11 +9,12 @@ import (
 )
 
 const (
-	allow = "--allow=ubuntu-24.04,ubuntu-24.04-arm,self-hosted,big"
-	hint  = "Allowed runners: ubuntu-24.04, ubuntu-24.04-arm, self-hosted, big. Use one of them, add the label to --allow, or put `# allowed-runners: allow` on the runs-on line of a job that has to run elsewhere.\n"
+	allowFlag = "--allow=ubuntu-24.04,ubuntu-24.04-arm,self-hosted,big"
+	allowHint = "Remove each allow marker that is not needed: the line passes without it, and a marker left in place would hide a later problem there.\n"
+	hint      = "Allowed runners: ubuntu-24.04, ubuntu-24.04-arm, self-hosted, big. Use one of them, add the label to --allow, or put `# allowed-runners: allow` on the runs-on line of a job that has to run elsewhere.\n"
 )
 
-// testPolicy is what allow parses to.
+// testPolicy is what allowFlag parses to.
 func testPolicy() policy {
 	p := policy{set: map[string]bool{}}
 	p.add("ubuntu-24.04,ubuntu-24.04-arm,self-hosted,big")
@@ -23,7 +24,7 @@ func testPolicy() policy {
 func TestRunAllowed(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	code := run([]string{allow, filepath.Join("testdata", "allowed.yml")}, &stdout, &stderr)
+	code := run([]string{allowFlag, filepath.Join("testdata", "allowed.yml")}, &stdout, &stderr)
 
 	if code != 0 || stdout.String() != "" || stderr.String() != "" {
 		t.Fatalf("code %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
@@ -33,7 +34,7 @@ func TestRunAllowed(t *testing.T) {
 func TestRunNoFiles(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	if code := run([]string{allow}, &stdout, &stderr); code != 0 {
+	if code := run([]string{allowFlag}, &stdout, &stderr); code != 0 {
 		t.Fatalf("code %d, want 0", code)
 	}
 }
@@ -42,7 +43,7 @@ func TestRunNotAllowed(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	path := filepath.Join("testdata", "several-jobs.yml")
 
-	code := run([]string{allow, path}, &stdout, &stderr)
+	code := run([]string{allowFlag, path}, &stdout, &stderr)
 
 	if code != 1 {
 		t.Fatalf("code %d, want 1", code)
@@ -61,7 +62,7 @@ func TestRunGroupNotAllowed(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	path := filepath.Join("testdata", "group-only.yml")
 
-	code := run([]string{allow, path}, &stdout, &stderr)
+	code := run([]string{allowFlag, path}, &stdout, &stderr)
 
 	if code != 1 {
 		t.Fatalf("code %d, want 1", code)
@@ -77,11 +78,48 @@ func TestRunGroupNotAllowed(t *testing.T) {
 	}
 }
 
+func TestRunUnneededAllow(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-and-not-allowed.yml")
+
+	code := run([]string{allowFlag, path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	want := path + `:3: job "a" runs on "ubuntu-22.04", not an allowed label` + "\n" +
+		path + `:5: "# allowed-runners: allow" is not needed` + "\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != hint+allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), hint+allowHint)
+	}
+}
+
+func TestRunOnlyUnneededAllow(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-allow.yml")
+
+	code := run([]string{allowFlag, path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	marker := `: "# allowed-runners: allow" is not needed` + "\n"
+	if want := path + ":3" + marker + path + ":8" + marker + path + ":11" + marker; stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), allowHint)
+	}
+}
+
 func TestRunExpressionWarns(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	path := filepath.Join("testdata", "expression.yml")
 
-	code := run([]string{allow, path}, &stdout, &stderr)
+	code := run([]string{allowFlag, path}, &stdout, &stderr)
 
 	if code != 0 {
 		t.Fatalf("code %d, want 0", code)
@@ -101,7 +139,7 @@ func TestRunExpressionAndNotAllowed(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	path := filepath.Join("testdata", "expression-and-disallowed.yml")
 
-	code := run([]string{allow, path}, &stdout, &stderr)
+	code := run([]string{allowFlag, path}, &stdout, &stderr)
 
 	if code != 1 {
 		t.Fatalf("code %d, want 1", code)
@@ -121,7 +159,7 @@ func TestRunMissingFileStillChecksTheRest(t *testing.T) {
 	missing := filepath.Join("testdata", "missing.yml")
 	other := filepath.Join("testdata", "scalar.yml")
 
-	code := run([]string{allow, missing, other}, &stdout, &stderr)
+	code := run([]string{allowFlag, missing, other}, &stdout, &stderr)
 
 	if code != 1 {
 		t.Fatalf("code %d, want 1", code)
@@ -137,7 +175,7 @@ func TestRunMissingFileStillChecksTheRest(t *testing.T) {
 func TestRunMissingFileAlone(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	if code := run([]string{allow, filepath.Join("testdata", "missing.yml")}, &stdout, &stderr); code != 1 {
+	if code := run([]string{allowFlag, filepath.Join("testdata", "missing.yml")}, &stdout, &stderr); code != 1 {
 		t.Fatalf("code %d, want 1", code)
 	}
 }
@@ -231,6 +269,9 @@ func TestCheck(t *testing.T) {
 		{"alias-group.yml", []string{"group a other 6"}},
 		// A marker on the alias exempts that use; one on the anchor, every use.
 		{"alias-allow.yml", []string{"c ubuntu-22.04 10", "g macos-15 15"}},
+		// A marker that exempts nothing is reported, wherever the hook looks
+		// for one. One that silences an expression's warning is used.
+		{"unneeded-allow.yml", []string{"unused 3", "unused 8", "unused 11"}},
 	}
 
 	for _, tt := range tests {
@@ -247,6 +288,9 @@ func TestCheck(t *testing.T) {
 				}
 				if f.warn {
 					g = "warn " + g
+				}
+				if f.unused {
+					g = fmt.Sprint("unused ", f.line)
 				}
 				got = append(got, g)
 			}

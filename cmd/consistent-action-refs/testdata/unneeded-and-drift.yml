@@ -1,0 +1,6 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-go@v5 # consistent-action-refs: allow

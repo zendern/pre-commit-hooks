@@ -8,7 +8,10 @@ import (
 	"testing"
 )
 
-const hint = "Pin runner labels to a version (e.g. ubuntu-24.04) instead of *-latest.\n"
+const (
+	hint      = "Pin runner labels to a version (e.g. ubuntu-24.04) instead of *-latest.\n"
+	allowHint = "Remove each allow marker that is not needed: the line passes without it, and a marker left in place would hide a later problem there.\n"
+)
 
 func TestRunPinned(t *testing.T) {
 	var stdout, stderr bytes.Buffer
@@ -44,6 +47,44 @@ func TestRunFloating(t *testing.T) {
 	}
 	if stderr.String() != hint {
 		t.Errorf("stderr %q, want %q", stderr.String(), hint)
+	}
+}
+
+func TestRunUnneededAllow(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-allow.yml")
+
+	code := run([]string{path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	marker := `: "# no-latest-runners: allow" is not needed` + "\n"
+	want := path + ":3" + marker + path + ":8" + marker + path + ":11" + marker + path + ":12" + marker
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), allowHint)
+	}
+}
+
+func TestRunUnneededAllowAndFloating(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-and-floating.yml")
+
+	code := run([]string{path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	want := path + `:3: job "a" runs on "ubuntu-latest"` + "\n" +
+		path + `:5: "# no-latest-runners: allow" is not needed` + "\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != hint+allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), hint+allowHint)
 	}
 }
 
@@ -140,6 +181,10 @@ func TestCheck(t *testing.T) {
 		{"alias-labels.yml", []string{"a ubuntu-latest 5", "b ubuntu-latest 9", "c ubuntu-latest 11"}},
 		// A marker on the alias exempts that use; one on the anchor, every use.
 		{"alias-allow.yml", []string{"c ubuntu-latest 10", "g macos-latest 15"}},
+		// A marker that exempts nothing is reported, wherever the hook looks
+		// for one: it would hide a floating label added there later. One
+		// that silences an expression's warning is used.
+		{"unneeded-allow.yml", []string{"unused 3", "unused 8", "unused 11", "unused 12"}},
 	}
 
 	for _, tt := range tests {
@@ -153,6 +198,9 @@ func TestCheck(t *testing.T) {
 				g := fmt.Sprint(f.job, " ", f.label, " ", f.line)
 				if f.warn {
 					g = "warn " + g
+				}
+				if f.unused {
+					g = fmt.Sprint("unused ", f.line)
 				}
 				got = append(got, g)
 			}

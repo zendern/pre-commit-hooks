@@ -9,6 +9,8 @@ import (
 )
 
 const (
+	allowHint       = "Remove each allow marker that is not needed: the line passes without it, and a marker left in place would hide a later problem there.\n"
+	unneeded        = `"# workflow-defaults: allow" is not needed`
 	permissionsHint = "Set top-level permissions: {} so each job grants its token only the scopes it needs.\n"
 	concurrencyHint = "Set top-level concurrency with cancel-in-progress: true so a new push cancels the pull request's run that is still going.\n"
 	typesHint       = "List every activity type the workflow needs under the trigger's types; without types, GitHub runs it only on opened, synchronize and reopened.\n"
@@ -95,6 +97,41 @@ func TestRunWarningsOnly(t *testing.T) {
 	}
 	if stderr.String() != "" {
 		t.Errorf("stderr %q, want none", stderr.String())
+	}
+}
+
+func TestRunUnneededAllow(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-allow-push.yml")
+
+	code := run([]string{"--empty-permissions", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	if want := path + ":1: " + unneeded + "\n" + path + ":2: " + unneeded + "\n"; stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), allowHint)
+	}
+}
+
+func TestRunUnneededAllowAndMissing(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "unneeded-and-missing.yml")
+
+	code := run([]string{"--empty-permissions", "--concurrency", path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	want := path + ":1: no top-level concurrency\n" + path + ":2: " + unneeded + "\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != permissionsHint+concurrencyHint+allowHint {
+		t.Errorf("stderr %q, want %q", stderr.String(), permissionsHint+concurrencyHint+allowHint)
 	}
 }
 
@@ -222,6 +259,13 @@ func TestCheck(t *testing.T) {
 		{"allow-file-scalar.yml", every, nil},
 		{"allow-checks.yml", every, nil},
 		{"allow-permissions-key.yml", every, []string{"1 pull_request " + noTypes + " labeled"}},
+		// A marker that exempts nothing is reported, wherever the hook honours
+		// one: every selected check passes here, a check that isn't selected
+		// needs no marker, and a workflow pull requests don't trigger isn't
+		// checked at all.
+		{"unneeded-allow.yml", every, []string{"2 " + unneeded, "4 " + unneeded, "5 " + unneeded}},
+		{"unneeded-allow.yml", policy{emptyPermissions: true}, []string{"2 " + unneeded, "4 " + unneeded, "5 " + unneeded}},
+		{"unneeded-allow-push.yml", every, []string{"1 " + unneeded, "2 " + unneeded}},
 	}
 
 	for _, tt := range tests {

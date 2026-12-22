@@ -1,0 +1,15 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04 # no-latest-runners: allow
+  b:
+    runs-on: [ubuntu-latest, macos-latest] # no-latest-runners: allow
+  c:
+    runs-on:
+      - ubuntu-24.04 # no-latest-runners: allow
+      - windows-latest # no-latest-runners: allow
+  e:
+    runs-on: # no-latest-runners: allow
+      group: big # no-latest-runners: allow
+      labels: ubuntu-24.04
+  f:
+    runs-on: ${{ matrix.os }} # no-latest-runners: allow

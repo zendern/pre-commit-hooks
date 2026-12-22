@@ -16,6 +16,7 @@ pre-commit or [prek](https://prek.j178.dev) alike.
 - [Hooks](#hooks)
   - [GitHub Actions](#github-actions)
     - [Warnings](#warnings)
+    - [Allow markers](#allow-markers): a marker that exempts nothing fails the hook
     - [`no-latest-runners`](#no-latest-runners): pin runner labels instead of `*-latest`
     - [`require-timeouts`](#require-timeouts): require `timeout-minutes` on jobs (and steps)
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
@@ -105,6 +106,23 @@ these hooks set `verbose: true`. To silence warnings:
 
 - One job or step: use the hook's allow marker, described under each hook.
 - A whole hook: set `verbose: false` on it in your `.pre-commit-config.yaml`.
+
+#### Allow markers
+
+Each of these hooks has an allow marker, `# <hook>: allow`, that exempts the
+line it is on; what it covers is described under each hook. A hook still checks
+a marked line, and fails when the marker exempts nothing:
+
+```
+.github/workflows/ci.yml:12: "# require-runner-arch: allow" is not needed
+```
+
+Once the rules change (another label allowed, an action bumped everywhere), a
+marker left behind would hide whatever goes wrong on that line next. A marker is
+needed when it drops a finding or a warning under the hook's current arguments,
+so one for a check that isn't selected, such as a step's `require-timeouts`
+marker without `--steps`, is reported too. A marker on a line the hook doesn't
+look at is never seen, so it isn't reported either.
 
 #### `no-latest-runners`
 
@@ -286,6 +304,13 @@ Some jobs have to stay on another architecture, such as one that builds
   runs-on: ubuntu-24.04 # require-runner-arch: allow
   ```
 
+  `ubuntu-slim`, GitHub's single-CPU runner for light jobs, is x64 only, so a
+  repository that requires arm64 marks each job that uses it:
+
+  ```yaml
+  runs-on: ubuntu-slim # require-runner-arch: allow
+  ```
+
 - Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
 
 #### `workflow-defaults`
@@ -393,7 +418,8 @@ Every use of a drifted action is reported, with the other versions in use.
 
 - One use: put `# consistent-action-refs: allow` on its `uses:` line. It is
   left out of the comparison entirely, so it neither fails nor makes other
-  uses fail.
+  uses fail. The marker is needed while its version differs from another use
+  of the action, marked or not.
 
   ```yaml
   - uses: actions/checkout@v3 # consistent-action-refs: allow
@@ -426,9 +452,9 @@ group names. It can be given more than once, and the lists add up.
 ```
 
 Alongside [`require-runner-arch`](#require-runner-arch), a label of the other
-architecture passes this hook but still fails that one. `ubuntu-slim` is the
-exception: GitHub has no arm64 build of it, so `require-runner-arch` passes it
-under `--arch=arm64`.
+architecture passes this hook but still fails that one. `ubuntu-slim` is x64
+only, so with `--arch=arm64` each job on it also needs
+`# require-runner-arch: allow`.
 
 It parses each workflow and reads `jobs.<id>.runs-on` in every form: a label, a
 list of labels, or a `group`/`labels` object. Every label must be on the list,

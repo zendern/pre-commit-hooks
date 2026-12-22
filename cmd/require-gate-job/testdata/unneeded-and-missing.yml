@@ -1,0 +1,10 @@
+on: pull_request
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+  lint: # require-gate-job: allow
+    runs-on: ubuntu-24.04
+  ci:
+    needs: [lint]
+    if: always()
+    runs-on: ubuntu-24.04

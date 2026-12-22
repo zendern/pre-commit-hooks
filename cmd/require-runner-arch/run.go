@@ -13,12 +13,14 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zendern/pre-commit-hooks/internal/allow"
 	"github.com/zendern/pre-commit-hooks/internal/runson"
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
 const (
-	allowMarker = "require-runner-arch: allow"
+	// hook is this hook's name, which its allow marker starts with.
+	hook = "require-runner-arch"
 
 	arm64 = "arm64"
 	x64   = "x64"
@@ -34,12 +36,17 @@ type policy struct {
 
 // finding is one label on the wrong architecture, or a job's whole label list
 // when none of its labels says what it runs on. With warn set it doesn't fail the
-// hook, because the job might still be on the required architecture.
+// hook, because the job might still be on the required architecture. With
+// unused set it is an allow marker that exempts nothing.
 type finding struct {
-	line  int
-	job   string
-	label string
-	warn  bool
+	line   int
+	job    string
+	label  string
+	warn   bool
+	unused bool
+	// exempt are the label nodes whose allow marker drops the finding, as well
+	// as one on the job's runs-on.
+	exempt []*yaml.Node
 }
 
 // run checks each workflow file in args and returns the exit code: 0 when every
@@ -71,7 +78,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	failed := false
+	failed, unneeded := false, false
 	for _, path := range flags.Args() {
 		findings, err := checkFile(path, p)
 		if err != nil {
@@ -80,6 +87,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		for _, f := range findings {
+			if f.unused {
+				_, _ = fmt.Fprintf(stdout, "%s:%d: %s\n", path, f.line, allow.Message(hook))
+				unneeded = true
+				continue
+			}
 			if f.warn {
 				_, _ = fmt.Fprintf(stdout, "%s:%d: warning: job %q runs on %q, architecture unknown\n", path, f.line, f.job, f.label)
 				continue
@@ -88,18 +100,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 			failed = true
 		}
 	}
-	if !failed {
-		return 0
+	if failed {
+		if p.arch == arm64 {
+			_, _ = fmt.Fprintln(stderr, "Use an arm64 runner label (e.g. ubuntu-24.04-arm), or put `# require-runner-arch: allow` on the runs-on line of a job that has to stay on another architecture.")
+		} else {
+			_, _ = fmt.Fprintln(stderr, "Use an x64 runner label (e.g. ubuntu-24.04), or put `# require-runner-arch: allow` on the runs-on line of a job that has to stay on another architecture.")
+		}
+		if p.custom != nil {
+			_, _ = fmt.Fprintf(stderr, "A custom runner counts as %s only when one of its labels matches --custom-label-matcher %q.\n", p.arch, matcher)
+		}
 	}
-	if p.arch == arm64 {
-		_, _ = fmt.Fprintln(stderr, "Use an arm64 runner label (e.g. ubuntu-24.04-arm), or put `# require-runner-arch: allow` on the runs-on line of a job that has to stay on another architecture.")
-	} else {
-		_, _ = fmt.Fprintln(stderr, "Use an x64 runner label (e.g. ubuntu-24.04), or put `# require-runner-arch: allow` on the runs-on line of a job that has to stay on another architecture.")
+	if unneeded {
+		_, _ = fmt.Fprintln(stderr, allow.Hint)
 	}
-	if p.custom != nil {
-		_, _ = fmt.Fprintf(stderr, "A custom runner counts as %s only when one of its labels matches --custom-label-matcher %q.\n", p.arch, matcher)
+	if failed || unneeded {
+		return 1
 	}
-	return 1
+	return 0
 }
 
 func checkFile(path string, p policy) ([]finding, error) {
@@ -117,6 +134,7 @@ func check(r io.Reader, p policy) ([]finding, error) {
 		return nil, err
 	}
 
+	m := allow.New(hook)
 	var findings []finding
 	_, jobs := yamlnode.Entry(root, "jobs")
 	for name, job := range yamlnode.Pairs(jobs) {
@@ -124,18 +142,28 @@ func check(r io.Reader, p policy) ([]finding, error) {
 		// The marker can sit on the runs-on line itself (where YAML attaches
 		// it to the key or to a flow list), on a block-list item's line, or
 		// on a reused job's `b: *a` line (where it attaches to the alias).
-		if allowed(job) || allowed(key) || allowed(runsOn) {
-			continue
+		onJob := []*yaml.Node{job, key, runsOn}
+		m.Note(onJob...)
+		for _, l := range ls {
+			m.Note(l.Node, l.At)
 		}
 		// A group name is not a label, so it says nothing about architecture.
 		ls = slices.DeleteFunc(ls, func(l runson.Label) bool { return l.Group })
-		findings = append(findings, judge(name.Value, ls, p)...)
+		for _, f := range judge(name.Value, ls, p) {
+			if !m.Exempt(slices.Concat(onJob, f.exempt)...) {
+				findings = append(findings, f)
+			}
+		}
+	}
+	for _, n := range m.Unused() {
+		findings = append(findings, finding{line: n.Line, unused: true})
 	}
 	return findings, nil
 }
 
-// judge returns what is wrong with one job's labels. A custom match settles the
-// job whatever else it lists, since a custom runner can carry any label.
+// judge returns what is wrong with one job's labels, as if it had no allow
+// marker. A custom match settles the job whatever else it lists, since a custom
+// runner can carry any label.
 func judge(job string, ls []runson.Label, p policy) []finding {
 	if len(ls) == 0 {
 		return nil
@@ -144,20 +172,17 @@ func judge(job string, ls []runson.Label, p policy) []finding {
 		return nil
 	}
 	if p.custom == nil && slices.ContainsFunc(ls, isSelfHosted) {
-		if slices.ContainsFunc(ls, labelAllowed) {
-			return nil
-		}
 		return []finding{wholeJob(job, ls, true)}
 	}
 
 	var findings []finding
 	for _, l := range ls {
 		arch := archOf(l.Node.Value)
-		if arch != "" && arch != p.arch && !labelAllowed(l) {
-			findings = append(findings, finding{line: l.At.Line, job: job, label: l.Node.Value})
+		if arch != "" && arch != p.arch {
+			findings = append(findings, finding{line: l.At.Line, job: job, label: l.Node.Value, exempt: []*yaml.Node{l.Node, l.At}})
 		}
 	}
-	if slices.ContainsFunc(ls, isSettled) {
+	if slices.ContainsFunc(ls, func(l runson.Label) bool { return archOf(l.Node.Value) != "" }) {
 		return findings
 	}
 	// Nothing says what the job runs on. That only fails when the matcher could
@@ -166,31 +191,20 @@ func judge(job string, ls []runson.Label, p policy) []finding {
 	return []finding{wholeJob(job, ls, warn)}
 }
 
-// wholeJob reports a job once, with every label, rather than label by label.
+// wholeJob reports a job once, with every label, rather than label by label. A
+// marker on any of the labels drops it.
 func wholeJob(job string, ls []runson.Label, warn bool) finding {
 	values := make([]string, 0, len(ls))
+	var exempt []*yaml.Node
 	for _, l := range ls {
 		values = append(values, l.Node.Value)
+		exempt = append(exempt, l.Node, l.At)
 	}
-	return finding{line: ls[0].At.Line, job: job, label: strings.Join(values, ", "), warn: warn}
-}
-
-func allowed(n *yaml.Node) bool {
-	return n != nil && strings.Contains(n.LineComment, allowMarker)
-}
-
-func labelAllowed(l runson.Label) bool {
-	return allowed(l.Node) || allowed(l.At)
+	return finding{line: ls[0].At.Line, job: job, label: strings.Join(values, ", "), warn: warn, exempt: exempt}
 }
 
 func isSelfHosted(l runson.Label) bool {
 	return strings.EqualFold(l.Node.Value, "self-hosted")
-}
-
-// isSettled reports whether a label says all the hook needs about its job: its
-// architecture is known, or the job is exempt through it.
-func isSettled(l runson.Label) bool {
-	return archOf(l.Node.Value) != "" || labelAllowed(l)
 }
 
 func isExpression(v string) bool {
