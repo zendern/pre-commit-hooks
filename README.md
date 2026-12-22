@@ -26,6 +26,8 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
       - [`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local): every action has a lockfile entry (offline, on commit)
       - [`gh-actions-lock-verify`](#gh-actions-lock-verify): the lockfile matches GitHub (manual stage, for CI)
+  - [mise](#mise)
+    - [`mise-settings`](#mise-settings): opt-in checks on mise configs (locked tools, required tasks, forbidden files, monorepo `config_roots`)
   - [Git](#git)
     - [`verify-commits`](#verify-commits): fail a push that sends an unsigned commit (pre-push)
 - [Development](#development)
@@ -44,6 +46,8 @@ repos:
       - id: require-timeouts
       - id: require-runner-arch
         args: [--arch=arm64]
+      - id: mise-settings
+        args: [--locked]
       - id: workflow-defaults
         args: [--empty-permissions, --concurrency]
       - id: consistent-action-refs
@@ -586,6 +590,111 @@ comment; Go resolves a tagged commit to that version:
 Renovate doesn't bump an override, and a repo that keeps one drifts from the
 version every other repo runs, so remove it once this repository's pin catches
 up.
+
+### mise
+
+#### `mise-settings`
+
+Checks that each mise config (`mise.toml`, `.mise.toml` or `.mise/config.toml`)
+follows the repository's conventions, and knows about
+[mise monorepos](https://mise.jdx.dev/tasks/monorepo.html). Each check is
+opt-in through a flag, and at least one is required.
+
+```yaml
+    hooks:
+      - id: mise-settings
+        args: [--locked, "--tasks=lint,test", "--forbid=Makefile,Taskfile.yml"]
+```
+
+A config's directory is its config root: the one it sits in, or the one above
+`.mise` for `.mise/config.toml`. Tasks and forbidden files are looked up there.
+
+- `--locked`: `[settings] locked = true` is set, and the lockfile exists beside
+  the config: `mise.lock` for `mise.toml`, `.mise.lock` for `.mise.toml`,
+  `.mise/config.lock` for `.mise/config.toml`. Each missing part is its own
+  finding. A locked config installs only what the lockfile records, so every
+  machine and CI run gets the same tool versions.
+- `--tasks=name,...`: each task is defined in a root config (see
+  [Monorepos](#monorepos)). A task counts when the config has a
+  `[tasks.<name>]` table (`[tasks."lint:go"]` for a name with a colon), an
+  entry in a `[tasks]` table (`name = "cmd"` or an inline table), or when it is
+  an executable file task under the config root, in any of mise's default task
+  directories: `mise-tasks/`, `.mise-tasks/`, `mise/tasks/`, `.mise/tasks/` or
+  `.config/mise/tasks/`. A task `a:b` is the file `a/b`. Use this to keep the
+  task names CI and other tooling call the same across repositories.
+- `--project-tasks=name,...`: the same, for each project config in a monorepo.
+- `--forbid=file,...`: none of these files exists in the config root, such as a
+  `Makefile` or `Taskfile.yml` the repository has replaced with mise tasks.
+- `--config-roots`: in a monorepo, `[monorepo] config_roots` lists every
+  project, and each plain entry has a mise config (see below).
+
+`--tasks`, `--project-tasks` and `--forbid` take comma-separated lists and can
+be repeated. Quote a list inside `args: [...]`, as above: YAML splits an
+unquoted value at each comma there.
+
+##### Monorepos
+
+A config whose root config sets `monorepo_root = true` is a monorepo root. Like
+mise, the hook takes the nearest one at or above each config, so a nested root
+(a tracked sub-monorepo) has its own projects. A config below a monorepo root,
+in a directory of its own, is a project; every other config, the monorepo root
+included, is a root and is checked as above.
+
+A project is checked differently:
+
+- `--locked` doesn't ask a project for `[settings] locked`, which it inherits
+  from the root. It needs its own lockfile unless the root sets
+  `[monorepo] lockfile = true`, which keeps one lockfile for every project.
+- `--tasks` applies to roots only. Use `--project-tasks` for the tasks every
+  project must define.
+- `--config-roots` fails a project whose directory no
+  `[monorepo] config_roots` entry matches. mise loads only the listed
+  directories, so an unlisted project's tasks are silently missing. An entry is
+  a path relative to the root or a single-level glob such as `services/*`;
+  like mise, the hook ignores entries with `**`, an absolute path or a `..`
+  segment. On the root it fails each plain entry whose directory has no mise
+  config or task directory.
+
+```yaml
+    hooks:
+      - id: mise-settings
+        args: [--locked, --config-roots, "--tasks=lint,test", "--project-tasks=build,test"]
+```
+
+A worktree checked out inside the repository isn't tracked by it, so the hook
+never sees its files there; it checks them from inside the worktree instead.
+
+Failure output
+
+```
+mise.toml: [settings] locked is not true
+mise.toml: lockfile mise.lock is missing
+mise.toml: task "lint" is not defined
+mise.toml: forbidden file "Taskfile.yml" exists
+mise.toml: [monorepo] config_roots entry "services/old" has no mise config
+tools/cli/mise.toml: tools/cli is not in [monorepo] config_roots of mise.toml
+```
+
+These are about the file as a whole, so the lines give the path only. A config
+that isn't valid TOML fails with the parser's error, and so does one whose
+monorepo root search reads a config above it that isn't.
+
+##### Exclusions
+
+- One check: leave out its flag, or the task or file name that doesn't apply.
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`,
+  for example for a `mise.toml` in a test fixture.
+
+##### Limits
+
+- The hook runs when a config changes. Deleting the lockfile or a file task,
+  adding a forbidden file, or adding a project directory with only file tasks
+  doesn't run it, so run it in CI with `--all-files` too.
+- It reads one config file. Tasks defined in another config (such as
+  `mise.local.toml`), in files listed under `[task_config] includes`, or in
+  task directories other than mise's defaults don't count.
+- It searches for a monorepo root only up to the top of the path it is given,
+  which is the repository root when pre-commit runs it.
 
 ### Git
 
