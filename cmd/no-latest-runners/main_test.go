@@ -119,6 +119,8 @@ func TestCheck(t *testing.T) {
 		{"flow-list.yml", []string{"a windows-latest 3"}},
 		{"block-list.yml", []string{"a ubuntu-latest 5"}},
 		{"group-labels.yml", []string{"a ubuntu-latest 5"}},
+		// A group name is not a label, whatever it is called.
+		{"group-named-latest.yml", nil},
 		{"several-jobs.yml", []string{"a ubuntu-latest 3", "c macos-latest 7"}},
 		// GitHub's labels are case-insensitive.
 		{"label-case.yml", []string{"a Ubuntu-Latest 3", "b macos-LATEST 5"}},

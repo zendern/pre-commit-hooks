@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zendern/pre-commit-hooks/internal/runson"
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
@@ -112,41 +112,35 @@ func checkFile(path string, p policy) ([]finding, error) {
 
 // check returns every job on the wrong architecture in one workflow file.
 func check(r io.Reader, p policy) ([]finding, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
+	root, err := yamlnode.Parse(r)
+	if err != nil {
 		return nil, err
 	}
 
 	var findings []finding
-	_, jobs := yamlnode.Entry(yamlnode.Root(&doc), "jobs")
+	_, jobs := yamlnode.Entry(root, "jobs")
 	for name, job := range yamlnode.Pairs(jobs) {
-		// A job reused whole (`b: *a`) is reported at its own key.
-		var at *yaml.Node
-		if job.Kind == yaml.AliasNode {
-			at = name
-		}
-		key, runsOn := yamlnode.Entry(job, "runs-on")
+		key, runsOn, ls := runson.Of(name, job)
 		// The marker can sit on the runs-on line itself (where YAML attaches
 		// it to the key or to a flow list), on a block-list item's line, or
 		// on a reused job's `b: *a` line (where it attaches to the alias).
 		if allowed(job) || allowed(key) || allowed(runsOn) {
 			continue
 		}
-		findings = append(findings, judge(name.Value, labels(runsOn, at), p)...)
+		// A group name is not a label, so it says nothing about architecture.
+		ls = slices.DeleteFunc(ls, func(l runson.Label) bool { return l.Group })
+		findings = append(findings, judge(name.Value, ls, p)...)
 	}
 	return findings, nil
 }
 
 // judge returns what is wrong with one job's labels. A custom match settles the
 // job whatever else it lists, since a custom runner can carry any label.
-func judge(job string, ls []label, p policy) []finding {
+func judge(job string, ls []runson.Label, p policy) []finding {
 	if len(ls) == 0 {
 		return nil
 	}
-	if p.custom != nil && slices.ContainsFunc(ls, func(l label) bool { return p.custom.MatchString(l.node.Value) }) {
+	if p.custom != nil && slices.ContainsFunc(ls, func(l runson.Label) bool { return p.custom.MatchString(l.Node.Value) }) {
 		return nil
 	}
 	if p.custom == nil && slices.ContainsFunc(ls, isSelfHosted) {
@@ -158,9 +152,9 @@ func judge(job string, ls []label, p policy) []finding {
 
 	var findings []finding
 	for _, l := range ls {
-		arch := archOf(l.node.Value)
+		arch := archOf(l.Node.Value)
 		if arch != "" && arch != p.arch && !labelAllowed(l) {
-			findings = append(findings, finding{line: l.at.Line, job: job, label: l.node.Value})
+			findings = append(findings, finding{line: l.At.Line, job: job, label: l.Node.Value})
 		}
 	}
 	if slices.ContainsFunc(ls, isSettled) {
@@ -168,67 +162,35 @@ func judge(job string, ls []label, p policy) []finding {
 	}
 	// Nothing says what the job runs on. That only fails when the matcher could
 	// have said so: an expression might still resolve to a match.
-	warn := p.custom == nil || slices.ContainsFunc(ls, func(l label) bool { return isExpression(l.node.Value) })
+	warn := p.custom == nil || slices.ContainsFunc(ls, func(l runson.Label) bool { return isExpression(l.Node.Value) })
 	return []finding{wholeJob(job, ls, warn)}
 }
 
 // wholeJob reports a job once, with every label, rather than label by label.
-func wholeJob(job string, ls []label, warn bool) finding {
+func wholeJob(job string, ls []runson.Label, warn bool) finding {
 	values := make([]string, 0, len(ls))
 	for _, l := range ls {
-		values = append(values, l.node.Value)
+		values = append(values, l.Node.Value)
 	}
-	return finding{line: ls[0].at.Line, job: job, label: strings.Join(values, ", "), warn: warn}
-}
-
-// label is one runner label, after aliases are followed, and the node a finding
-// about it is reported at: the outermost alias it was reached through, a reused
-// job's key included, else the label itself. An allow marker on either counts:
-// one on the anchored label covers every use, one on an alias that use only.
-type label struct {
-	node *yaml.Node
-	at   *yaml.Node
+	return finding{line: ls[0].At.Line, job: job, label: strings.Join(values, ", "), warn: warn}
 }
 
 func allowed(n *yaml.Node) bool {
 	return n != nil && strings.Contains(n.LineComment, allowMarker)
 }
 
-func labelAllowed(l label) bool {
-	return allowed(l.node) || allowed(l.at)
+func labelAllowed(l runson.Label) bool {
+	return allowed(l.Node) || allowed(l.At)
 }
 
-// labels flattens a runs-on value into its labels. at is the outermost alias
-// already passed through, or nil.
-func labels(runsOn, at *yaml.Node) []label {
-	if runsOn == nil {
-		return nil
-	}
-	switch runsOn.Kind {
-	case yaml.AliasNode:
-		return labels(runsOn.Alias, cmp.Or(at, runsOn))
-	case yaml.ScalarNode:
-		return []label{{node: runsOn, at: cmp.Or(at, runsOn)}}
-	case yaml.SequenceNode:
-		var all []label
-		for _, item := range runsOn.Content {
-			all = append(all, labels(item, at)...)
-		}
-		return all
-	default: // a {group, labels} mapping
-		_, l := yamlnode.Entry(runsOn, "labels")
-		return labels(l, at)
-	}
-}
-
-func isSelfHosted(l label) bool {
-	return strings.EqualFold(l.node.Value, "self-hosted")
+func isSelfHosted(l runson.Label) bool {
+	return strings.EqualFold(l.Node.Value, "self-hosted")
 }
 
 // isSettled reports whether a label says all the hook needs about its job: its
 // architecture is known, or the job is exempt through it.
-func isSettled(l label) bool {
-	return archOf(l.node.Value) != "" || labelAllowed(l)
+func isSettled(l runson.Label) bool {
+	return archOf(l.Node.Value) != "" || labelAllowed(l)
 }
 
 func isExpression(v string) bool {

@@ -110,16 +110,12 @@ func checkFile(file string) ([]ref, error) {
 // check returns every remote `uses:` in one workflow or action metadata file,
 // in file order: jobs.<id>.uses, jobs.<id>.steps[*].uses and runs.steps[*].uses.
 func check(r io.Reader) ([]ref, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
+	root, err := yamlnode.Parse(r)
+	if err != nil {
 		return nil, err
 	}
 
 	var refs []ref
-	root := yamlnode.Root(&doc)
 	_, jobs := yamlnode.Entry(root, "jobs")
 	for _, job := range yamlnode.Pairs(jobs) {
 		via := through(nil, job)

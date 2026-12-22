@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"cmp"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zendern/pre-commit-hooks/internal/flaglist"
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
@@ -41,14 +41,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("require-gate-job", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&p.gate, "job", "", "the gate job's name (required)")
-	flags.Func("after-gate", "comma-separated jobs that must list the gate in their needs", func(v string) error {
-		for name := range strings.SplitSeq(v, ",") {
-			if name = strings.TrimSpace(name); name != "" {
-				p.after = append(p.after, name)
-			}
-		}
-		return nil
-	})
+	flags.Func("after-gate", "comma-separated jobs that must list the gate in their needs", flaglist.Append(&p.after))
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -96,15 +89,11 @@ func checkFile(path string, p policy) ([]finding, error) {
 // check returns every problem with the gate of one workflow file, which is
 // checked only when pull requests trigger it.
 func check(r io.Reader, p policy) ([]finding, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
+	root, err := yamlnode.Parse(r)
+	if err != nil {
 		return nil, err
 	}
 
-	root := yamlnode.Root(&doc)
 	if _, on := yamlnode.Entry(root, "on"); !prTriggered(on) {
 		return nil, nil
 	}

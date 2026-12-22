@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +9,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zendern/pre-commit-hooks/internal/runson"
 	"github.com/zendern/pre-commit-hooks/internal/yamlnode"
 )
 
@@ -63,76 +62,37 @@ func checkFile(path string) ([]finding, error) {
 
 // check returns every floating runner label in one workflow file.
 func check(r io.Reader) ([]finding, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
+	root, err := yamlnode.Parse(r)
+	if err != nil {
 		return nil, err
 	}
 
 	var findings []finding
-	_, jobs := yamlnode.Entry(yamlnode.Root(&doc), "jobs")
+	_, jobs := yamlnode.Entry(root, "jobs")
 	for name, job := range yamlnode.Pairs(jobs) {
-		// A job reused whole (`b: *a`) is reported at its own key.
-		var at *yaml.Node
-		if job.Kind == yaml.AliasNode {
-			at = name
-		}
-		key, runsOn := yamlnode.Entry(job, "runs-on")
+		key, runsOn, labels := runson.Of(name, job)
 		// The marker can sit on the runs-on line itself (where YAML attaches
 		// it to the key or to a flow list), on a block-list item's line, or
 		// on a reused job's `b: *a` line (where it attaches to the alias).
 		if allowed(job) || allowed(key) || allowed(runsOn) {
 			continue
 		}
-		for _, l := range labels(runsOn, at) {
-			if allowed(l.node) || allowed(l.at) {
+		for _, l := range labels {
+			// A group name is not a label, so it can't float.
+			if l.Group || allowed(l.Node) || allowed(l.At) {
 				continue
 			}
-			expression := strings.Contains(l.node.Value, "${{")
-			if expression || isFloating(l.node) {
-				findings = append(findings, finding{line: l.at.Line, job: name.Value, label: l.node.Value, warn: expression})
+			expression := strings.Contains(l.Node.Value, "${{")
+			if expression || isFloating(l.Node) {
+				findings = append(findings, finding{line: l.At.Line, job: name.Value, label: l.Node.Value, warn: expression})
 			}
 		}
 	}
 	return findings, nil
 }
 
-// label is one runner label, after aliases are followed, and the node a finding
-// about it is reported at: the outermost alias it was reached through, a reused
-// job's key included, else the label itself. An allow marker on either counts:
-// one on the anchored label covers every use, one on an alias that use only.
-type label struct {
-	node *yaml.Node
-	at   *yaml.Node
-}
-
 func allowed(n *yaml.Node) bool {
 	return n != nil && strings.Contains(n.LineComment, allowMarker)
-}
-
-// labels flattens a runs-on value into its labels. at is the outermost alias
-// already passed through, or nil.
-func labels(runsOn, at *yaml.Node) []label {
-	if runsOn == nil {
-		return nil
-	}
-	switch runsOn.Kind {
-	case yaml.AliasNode:
-		return labels(runsOn.Alias, cmp.Or(at, runsOn))
-	case yaml.ScalarNode:
-		return []label{{node: runsOn, at: cmp.Or(at, runsOn)}}
-	case yaml.SequenceNode:
-		var all []label
-		for _, item := range runsOn.Content {
-			all = append(all, labels(item, at)...)
-		}
-		return all
-	default: // a {group, labels} mapping
-		_, l := yamlnode.Entry(runsOn, "labels")
-		return labels(l, at)
-	}
 }
 
 // isFloating ignores case because GitHub's labels do.

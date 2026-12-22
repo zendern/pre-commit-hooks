@@ -108,15 +108,11 @@ func checkFile(path string, p policy) ([]finding, error) {
 // check returns every selected default that one workflow file is missing. Only
 // workflows triggered by pull requests are checked.
 func check(r io.Reader, p policy) ([]finding, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
+	root, err := yamlnode.Parse(r)
+	if err != nil {
 		return nil, err
 	}
 
-	root := yamlnode.Root(&doc)
 	onKey, on := yamlnode.Entry(root, "on")
 	if allowed(onKey) || allowed(on) {
 		return nil, nil

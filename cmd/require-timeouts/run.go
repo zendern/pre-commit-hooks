@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"cmp"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -97,16 +96,13 @@ func checkFile(path string, steps bool) ([]finding, error) {
 // check returns every job, and with steps every step, that has no timeout in
 // one workflow file.
 func check(r io.Reader, steps bool) ([]finding, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
+	root, err := yamlnode.Parse(r)
+	if err != nil {
 		return nil, err
 	}
 
 	var findings []finding
-	_, jobs := yamlnode.Entry(yamlnode.Root(&doc), "jobs")
+	_, jobs := yamlnode.Entry(root, "jobs")
 	for name, job := range yamlnode.Pairs(jobs) {
 		// Aliases are followed, and a finding is reported where the value is
 		// used: the job's key for a job reused whole (`b: *a`), else the

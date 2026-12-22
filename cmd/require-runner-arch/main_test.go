@@ -190,6 +190,8 @@ func TestCheck(t *testing.T) {
 		{"flow-list.yml", arm64, nil, []string{"a ubuntu-24.04 3"}},
 		{"block-list.yml", arm64, nil, []string{"a ubuntu-24.04 5"}},
 		{"group-labels.yml", arm64, nil, []string{"a ubuntu-24.04 5"}},
+		// A group name says nothing about architecture, whatever it is called.
+		{"group-named-like-x64.yml", arm64, nil, nil},
 		{"several-jobs.yml", arm64, nil, []string{"a ubuntu-24.04 3", "c windows-2025 7"}},
 		{"x64-labels.yml", arm64, nil, []string{
 			"a ubuntu-latest 3",
