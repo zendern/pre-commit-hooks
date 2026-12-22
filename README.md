@@ -645,7 +645,7 @@ use `checkov_diff`.
 | `conventional-commits` | `conventional-pre-commit` \\| `commitizen` \\| `commitlint` |
 | `signed-commits` | `verify-commits` |
 | `go` | `gofmt` \\| `gofumpt` \\| `goimports` \\| `go-fmt` \\| `golangci-lint-fmt`; `golangci-lint` \\| `golangci-lint-full` \\| `go-staticcheck-mod`; `go-vet` \\| `go-vet-mod` \\| `golangci-lint` \\| `golangci-lint-full`; `go-mod-tidy` \\| `go-mod-tidy-repo`; `govulncheck` |
-| `python` | `ruff-check` \\| `ruff`; `ruff-format`; `mypy` \\| `pyright` \\| `basedpyright` \\| `ty` \\| `pyrefly-check`; `pip-audit` |
+| `python` | `ruff-check` \\| `ruff`; `ruff-format`; `mypy` \\| `pyright` \\| `basedpyright` \\| `ty` \\| `pyrefly-check`; `pip-audit` \\| `uv-audit` \\| `osv-scanner` \\| `osv-scanner-docker` |
 | `shell` | `shellcheck`; `shfmt` \\| `shfmt-src` \\| `shfmt-docker` |
 | `terraform` | `terraform_fmt`; `terraform_validate`; `terraform_tflint` \\| `tflint`; `terraform_checkov` \\| `checkov` \\| `checkov_container` \\| `checkov_diff` \\| `checkov_diff_container` \\| `terraform_trivy` \\| `trivy` |
 | `opentofu` | `tofu_fmt`; `tofu_validate`; `tofu_tflint` \\| `tflint`; `tofu_checkov` \\| `checkov` \\| `checkov_container` \\| `checkov_diff` \\| `checkov_diff_container` \\| `tofu_trivy` \\| `trivy` |
@@ -660,6 +660,13 @@ are the ones [pre-commit-hooks](https://github.com/pre-commit/pre-commit-hooks)
 publishes, and prek's `repo: builtin` has each of them under the same id. Only
 the id is compared, so declare them from that repository (pre-commit has no
 `builtin` repo) or, under prek, from `repo: builtin`.
+
+In `python`, the dependency scan can be pip-audit (requirements files or the
+installed environment), `uv-audit` from
+[uv-pre-commit](https://github.com/astral-sh/uv-pre-commit), which reads
+`uv.lock` (`uv audit` is a uv preview feature), or
+[osv-scanner](https://github.com/google/osv-scanner), which reads `uv.lock`,
+`poetry.lock`, `pdm.lock` and the rest.
 
 In `github-actions`, [arbitre](https://github.com/jdx/arbitre) counts for both
 actionlint and zizmor: it is a fork of actionlint that also has zizmor's audits.

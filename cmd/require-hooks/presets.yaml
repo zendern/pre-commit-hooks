@@ -72,12 +72,14 @@ go:
   - govulncheck
 
 # Python: Ruff lint and format, a type checker to validate, and a dependency
-# vulnerability scan.
+# vulnerability scan. pip-audit reads requirements files or the installed
+# environment; uv-audit (github.com/astral-sh/uv-pre-commit) and osv-scanner
+# read uv.lock, and osv-scanner Poetry and PDM lockfiles too.
 python:
   - [ruff-check, ruff]
   - ruff-format
   - [mypy, pyright, basedpyright, ty, pyrefly-check]
-  - pip-audit
+  - [pip-audit, uv-audit, osv-scanner, osv-scanner-docker]
 
 # Shell scripts: shellcheck validates and lints, shfmt formats.
 shell:
