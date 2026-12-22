@@ -681,9 +681,7 @@ monorepo root search reads a config above it that isn't.
 
 ##### Exclusions
 
-There is no allow marker: each check is opt-in, so leave out the flag, or the
-task or file name, that doesn't apply.
-
+- One check: leave out its flag, or the task or file name that doesn't apply.
 - Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`,
   for example for a `mise.toml` in a test fixture.
 
