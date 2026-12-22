@@ -10,6 +10,11 @@ linters:
     - misspell
     - nolintlint
   settings:
+    misspell:
+      # Tool names that read as misspellings: arbitre (github.com/jdx/arbitre)
+      # is a require-hooks preset id, not "arbiter".
+      ignore-rules:
+        - arbitre
     gocritic:
       enabled-checks:
         - ruleguard
