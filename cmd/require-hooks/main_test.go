@@ -48,7 +48,7 @@ func TestRunMissing(t *testing.T) {
 	want := path + `: missing one of "gitleaks", "gitleaks-docker", "gitleaks-system", "trufflehog", "detect-secrets" (preset base)` + "\n" +
 		path + `: missing hook "detect-private-key" (preset base)` + "\n" +
 		path + `: missing hook "check-yaml" (preset base)` + "\n" +
-		path + `: missing hook "zizmor" (preset github-actions)` + "\n" +
+		path + `: missing one of "zizmor", "arbitre" (preset github-actions)` + "\n" +
 		path + `: missing hook "no-latest-runners" (preset github-actions)` + "\n" +
 		path + `: missing hook "require-timeouts" (preset github-actions)` + "\n" +
 		path + `: missing hook "gh-actions-lock-verify-local" (preset github-actions)` + "\n"

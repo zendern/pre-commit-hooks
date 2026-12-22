@@ -44,10 +44,12 @@ base:
   - forbid-new-submodules
 
 # Repositories with GitHub Actions workflows: actionlint validates and lints,
-# zizmor scans.
+# zizmor scans. arbitre (github.com/jdx/arbitre), a fork of actionlint that
+# also has zizmor's audits, does both; it publishes no hook, and its docs name
+# the local hook arbitre.
 github-actions:
-  - [actionlint, actionlint-docker, actionlint-system]
-  - zizmor
+  - [actionlint, actionlint-docker, actionlint-system, arbitre]
+  - [zizmor, arbitre]
   - no-latest-runners
   - require-timeouts
   - gh-actions-lock-verify-local
