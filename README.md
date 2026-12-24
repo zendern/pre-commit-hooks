@@ -31,6 +31,7 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`mise-settings`](#mise-settings): opt-in checks on mise configs (locked tools, required tasks, forbidden files, monorepo `config_roots`)
   - [pre-commit config](#pre-commit-config)
     - [`require-hooks`](#require-hooks): require hooks in `.pre-commit-config.yaml`, from layered presets
+    - [`require-frozen-hooks`](#require-frozen-hooks): require a commit SHA and a `# frozen: <tag>` comment on every remote hook
   - [Git](#git)
     - [`verify-commits`](#verify-commits): fail a push that sends an unsigned commit (pre-push)
 - [Development](#development)
@@ -60,6 +61,7 @@ repos:
         args: [--job=ci]
       - id: require-hooks
         args: ["--preset=base,github-actions,go"]
+      - id: require-frozen-hooks
       - id: gh-actions-lock-verify-local
       - id: gh-actions-lock-verify # manual stage: run in CI with GH_TOKEN
       - id: verify-commits # pre-push stage: install with `prek install -t pre-push`
@@ -858,6 +860,54 @@ A missing hook has no line in the file, so these lines give the path only.
   repository can add to a preset, so run it in CI with `--all-files` too.
 - It checks that a hook is declared, not that it runs: a hook in the `manual`
   stage, or one that a `files` pattern never matches, still counts.
+
+#### `require-frozen-hooks`
+
+Fails when a remote repo in `.pre-commit-config.yaml` isn't frozen. A tag can be
+moved to different code, which then runs on every machine that installs the hook;
+a commit SHA can't. The `rev` must be a full commit SHA, with the tag it came
+from in a comment:
+
+```yaml
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+```
+
+`prek autoupdate --freeze` and `pre-commit autoupdate --freeze` write both, and
+Renovate's pre-commit manager reads the comment to bump them together.
+
+```yaml
+    hooks:
+      - id: require-frozen-hooks
+```
+
+`local`, `meta` and `builtin` repos have no `rev`, so they are skipped. YAML
+anchors and aliases are followed; an aliased `rev` can have its comment on the
+alias or on the anchor.
+
+Failure output
+
+```
+.pre-commit-config.yaml:12: https://github.com/gitleaks/gitleaks rev "v8.30.1" is not a full commit SHA
+.pre-commit-config.yaml:20: https://github.com/scop/pre-commit-shfmt rev has no "# frozen: <tag>" comment
+```
+
+##### Exclusions
+
+- One repo: put `# require-frozen-hooks: allow` on its `rev` line.
+
+  ```yaml
+    rev: main # require-frozen-hooks: allow
+  ```
+
+- Whole files: add `exclude:` to the hook in your `.pre-commit-config.yaml`.
+
+##### Limits
+
+- It works offline, so it doesn't check that the SHA is the tag's commit.
+  `prek update --check` does, over the network, but it also fails when an update
+  is available.
+- It doesn't check `additional_dependencies`, or prek's `prek.toml`.
 
 ### Git
 

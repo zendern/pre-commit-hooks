@@ -1,0 +1,5 @@
+repos:
+  - repo: https://github.com/example/branch
+    rev: main # require-frozen-hooks: allow
+    hooks:
+      - id: a
