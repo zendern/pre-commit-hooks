@@ -123,6 +123,11 @@ repos:
         entry: go run ./cmd/require-hooks --preset=go,conventional-commits,signed-commits
         language: system
         files: ^\.pre-commit-config\.yaml$
+      - id: require-frozen-hooks
+        name: require-frozen-hooks (this checkout)
+        entry: go run ./cmd/require-frozen-hooks
+        language: system
+        files: ^\.pre-commit-config\.yaml$
       # The manifest is what every consuming repo installs from, so a bad
       # entry or language breaks them all.
       - id: validate-manifest

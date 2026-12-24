@@ -1,0 +1,18 @@
+repos:
+  - repo: &url https://github.com/example/one
+    rev: &frozen 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v1.2.3
+    hooks: &hooks
+      - id: a
+  - repo: *url
+    rev: *frozen
+    hooks: *hooks
+  - repo: https://github.com/example/bare
+    rev: &bare 83d9cd684c87d95d656c1458ef04895a7f1cbd8e
+    hooks: *hooks
+  - repo: https://github.com/example/comment-on-alias
+    rev: *bare # frozen: v1.2.3
+    hooks: *hooks
+  - &local
+    repo: local
+    hooks: *hooks
+  - *local

@@ -1,0 +1,22 @@
+repos:
+  - repo: builtin
+    hooks:
+      - id: check-yaml
+  - repo: meta
+    hooks:
+      - id: check-hooks-apply
+  - repo: local
+    hooks:
+      - id: lint
+  - repo: https://github.com/example/spaced
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+    hooks:
+      - id: a
+  - repo: https://github.com/example/quoted
+    rev: "83d9cd684c87d95d656c1458ef04895a7f1cbd8e" #frozen:v8.30.1
+    hooks:
+      - id: b
+  - repo: https://github.com/example/sha256
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e0123456789abcdef01234567 # frozen: 1.0 (kept for the old config format)
+    hooks:
+      - id: c

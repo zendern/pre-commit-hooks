@@ -1,0 +1,6 @@
+repos:
+  - not a mapping
+  - hooks:
+      - id: no-repo
+  - repo: https://github.com/example/rev-is-a-list
+    rev: [v1.2.3]
