@@ -34,7 +34,7 @@ jobs:
       run-checks: ${{ steps.tree.outputs.run-checks }}
     steps:
       - id: tree
-        uses: zendern/gha-shared/tree-check@v3.0.0
+        uses: zendern/gha-shared/tree-check@v3.0.4
         with:
           merge-sha: ${{ github.sha }}
           before-sha: ${{ github.event.before }}
@@ -57,14 +57,14 @@ jobs:
     steps:
       # Checks out, installs mise and the tools pinned in mise.toml, and sets
       # up Go from go.mod with the shared caches.
-      - uses: zendern/gha-shared/setup@v3.0.0
+      - uses: zendern/gha-shared/setup@v3.0.4
         with:
           go-version-file: go.mod
       # Every pre-commit-stage hook in .pre-commit-config.yaml, exactly as it
       # runs locally: file hygiene, zizmor, golangci-lint, this repo's own hooks
       # on its workflows, the manifest check, go mod tidy, govulncheck, and
       # go-licenses; then the lockfile against GitHub (gh-actions-lock-verify).
-      - uses: zendern/gha-shared/checks@v3.0.0
+      - uses: zendern/gha-shared/checks@v3.0.4
 
   # Tests with the coverage gate, in parallel with checks (no `needs` on it), as
   # in zendern/go-lang-project-template. Locally they are a pre-push hook, which
@@ -79,7 +79,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: zendern/gha-shared/setup@v3.0.0
+      - uses: zendern/gha-shared/setup@v3.0.4
         with:
           go-version-file: go.mod
       - name: all test suites
@@ -125,7 +125,7 @@ jobs:
     steps:
       # No go-version-file: mise installs Go from mise.toml, and the job restores
       # no Go cache, which a release job must not take from a PR run.
-      - uses: zendern/gha-shared/setup@v3.0.0
+      - uses: zendern/gha-shared/setup@v3.0.4
         with:
           # svu reads every commit since the last tag.
           fetch-depth: "0"
