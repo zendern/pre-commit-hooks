@@ -1,0 +1,19 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04 # allowed-runners: allow
+  b:
+    runs-on: [ubuntu-22.04, macos-15] # allowed-runners: allow
+  c:
+    runs-on:
+      - ubuntu-24.04 # allowed-runners: allow
+      - windows-2025 # allowed-runners: allow
+  e:
+    runs-on: # allowed-runners: allow
+      group: big
+      labels: ubuntu-24.04
+  f:
+    runs-on: ${{ matrix.os }} # allowed-runners: allow
+  g:
+    runs-on:
+      group: other # allowed-runners: allow
+      labels: ubuntu-24.04

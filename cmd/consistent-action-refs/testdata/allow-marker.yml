@@ -1,0 +1,8 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5 # consistent-action-refs: allow
+      - uses: actions/setup-go@v4 # consistent-action-refs: allow
+  b:
+    uses: octo-org/shared/.github/workflows/ci.yml@v2 # consistent-action-refs: allow

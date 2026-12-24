@@ -2,10 +2,25 @@
 package yamlnode
 
 import (
+	"errors"
+	"io"
 	"slices"
 
 	"go.yaml.in/yaml/v3"
 )
+
+// Parse decodes the first YAML document in r and returns its top-level node,
+// or nil for an empty input.
+func Parse(r io.Reader) (*yaml.Node, error) {
+	var doc yaml.Node
+	if err := yaml.NewDecoder(r).Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return Root(&doc), nil
+}
 
 // Root returns a parsed document's top-level node, or nil when there is none.
 func Root(doc *yaml.Node) *yaml.Node {

@@ -22,7 +22,7 @@ jobs:
   # below keeps that name.
   tree-check:
     if: ${{ github.event_name == 'push' }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 5
     permissions:
       contents: read
@@ -48,7 +48,7 @@ jobs:
     # this job too. A failed tree-check leaves run-checks empty, so this skips
     # and workflow-summary fails on tree-check's own result.
     if: ${{ !cancelled() && (github.event_name == 'pull_request' && !github.event.pull_request.draft || needs.tree-check.outputs.run-checks == 'true') }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     # A cold tools cache builds the Go tools from source; warm runs take a
     # couple of minutes.
     timeout-minutes: 15
@@ -74,7 +74,7 @@ jobs:
     needs: tree-check
     # Same condition as checks.
     if: ${{ !cancelled() && (github.event_name == 'pull_request' && !github.event.pull_request.draft || needs.tree-check.outputs.run-checks == 'true') }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     permissions:
       contents: read
@@ -114,7 +114,7 @@ jobs:
     # status function the `if` defaults to success().
     if: ${{ !cancelled() && needs.workflow-summary.result == 'success' && github.event_name == 'push' }}
     needs: [workflow-summary]
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 5
     permissions:
       contents: write # create the release and its tag

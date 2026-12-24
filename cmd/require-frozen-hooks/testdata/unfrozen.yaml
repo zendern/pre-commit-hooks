@@ -1,0 +1,32 @@
+repos:
+  - repo: https://github.com/example/tag
+    rev: v1.2.3
+    hooks:
+      - id: a
+  - repo: https://github.com/example/tag-says-frozen
+    rev: v1.2.3 # frozen: v1.2.3
+    hooks:
+      - id: b
+  - repo: https://github.com/example/short
+    rev: 83d9cd6 # frozen: v1.2.3
+    hooks:
+      - id: c
+  - repo: https://github.com/example/no-comment
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e
+    hooks:
+      - id: d
+  - repo: https://github.com/example/other-comment
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v1.2.3
+    hooks:
+      - id: e
+  - repo: https://github.com/example/no-tag
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen:
+    hooks:
+      - id: f
+  - repo: https://github.com/example/too-long
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e0 # frozen: v1.2.3
+    hooks:
+      - id: g
+  - repo: https://github.com/example/no-rev
+    hooks:
+      - id: h

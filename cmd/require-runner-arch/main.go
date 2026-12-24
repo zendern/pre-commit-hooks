@@ -9,7 +9,8 @@
 // the hook, unless --custom-label-matcher says which custom labels are on the
 // required architecture. Labels set through an expression (${{ ... }}) can't be
 // resolved, so they get a warning either way. A label whose line ends in
-// `# require-runner-arch: allow` is exempt.
+// `# require-runner-arch: allow` is exempt, and a marker that exempts nothing
+// fails the hook.
 package main
 
 import "os"

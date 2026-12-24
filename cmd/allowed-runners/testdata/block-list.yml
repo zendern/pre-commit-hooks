@@ -1,0 +1,7 @@
+jobs:
+  a:
+    runs-on:
+      - self-hosted
+      - ubuntu-22.04
+    steps:
+      - run: echo hi

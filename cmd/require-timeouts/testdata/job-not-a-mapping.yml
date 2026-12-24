@@ -1,0 +1,4 @@
+jobs:
+  a: not a job
+  b:
+    runs-on: x

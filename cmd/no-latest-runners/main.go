@@ -6,7 +6,8 @@
 // It reads jobs.<id>.runs-on in every form: a label, a list of labels, or a
 // {group, labels} object. Labels set through an expression (${{ ... }}) can't be
 // resolved, so they get a warning and don't fail the hook. A label whose line
-// ends in `# no-latest-runners: allow` is exempt.
+// ends in `# no-latest-runners: allow` is exempt, and a marker that exempts
+// nothing fails the hook.
 package main
 
 import "os"

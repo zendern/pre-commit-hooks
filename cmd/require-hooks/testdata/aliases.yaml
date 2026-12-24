@@ -1,0 +1,25 @@
+# Hooks reached through anchors and aliases.
+x-hooks: &hygiene
+  - id: end-of-file-fixer
+  - &trailing
+    id: trailing-whitespace
+x-id: &scanner gitleaks
+repos: &repos
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks: *hygiene
+  - repo: local
+    hooks:
+      - *trailing
+      - id: *scanner
+        name: scan
+        entry: gitleaks
+        language: system
+      - id: detect-private-key
+        name: keys
+        entry: true
+        language: system
+      - id: check-merge-conflict
+        name: conflicts
+        entry: true
+        language: system

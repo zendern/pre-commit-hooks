@@ -1,0 +1,12 @@
+env:
+  OLD: &old actions/checkout@v4 # consistent-action-refs: allow
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4 # consistent-action-refs: allow
+      - uses: actions/setup-go@v4 # consistent-action-refs: allow
+      - uses: ./local-action # consistent-action-refs: allow
+      - uses: docker://alpine:3 # consistent-action-refs: allow
+      - uses: "${{ inputs.action }}" # consistent-action-refs: allow
+      - uses: *old

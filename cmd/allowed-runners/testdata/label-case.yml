@@ -1,0 +1,9 @@
+jobs:
+  a:
+    runs-on: UBUNTU-24.04
+  b:
+    runs-on: Macos-15
+  c:
+    runs-on:
+      group: BIG
+      labels: Self-Hosted

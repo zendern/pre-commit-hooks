@@ -12,7 +12,8 @@
 // Jobs that call a reusable workflow (jobs.<id>.uses) are skipped: GitHub does
 // not accept timeout-minutes there, so the called workflow's jobs carry it. A
 // job or step whose first line ends in `# require-timeouts: allow` is exempt; on
-// a job, that also exempts its steps.
+// a job, that also exempts its steps. A marker that exempts nothing fails the
+// hook.
 package main
 
 import "os"
