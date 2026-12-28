@@ -8,7 +8,7 @@ locked = true
 
 [tools]
 # The Go toolchain go.mod targets. It must match the `go` directive in go.mod.
-go = "1.27.2"
+go = "1.27.5"
 # prek runs the git hooks and installs each remote hook's own tool at the
 # version its rev pins. The aqua backend checks the release against the
 # checksum in the aqua registry, so no hand-fetched .sha256 is needed.
