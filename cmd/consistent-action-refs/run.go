@@ -29,7 +29,7 @@ var repo fs.FS = os.DirFS(".")
 // split, and value holds it whole. With marked set an allow marker leaves it
 // out of the comparison: exempt are the nodes a marker can sit on, and markers
 // the file's markers, where the marker is recorded as used when the ref's
-// version differs from another use of the action.
+// version differs from another use of its repository.
 type ref struct {
 	path    string
 	line    int
@@ -43,8 +43,8 @@ type ref struct {
 }
 
 // run checks the repository's workflows and actions (see repoFiles) and every
-// file in args together, and returns the exit code: 0 when each action is
-// used at one version, 1 when one is used at several, a file can't be read or
+// file in args together, and returns the exit code: 0 when each repository's
+// actions are used at one version, 1 when they are used at several, a file can't be read or
 // an allow marker exempts nothing.
 // Reading the whole repository means a commit that bumps an action in one
 // workflow is still compared with the workflows it doesn't touch; args add
@@ -82,7 +82,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	// A marked ref is left out of the comparison. Its marker is needed when its
-	// version differs from any other use of the action, marked or not.
+	// version differs from any other use of its repository, marked or not.
 	unmarked := slices.DeleteFunc(slices.Clone(refs), func(r ref) bool { return r.marked })
 	for _, r := range refs {
 		if r.marked {
@@ -95,7 +95,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(others) == 0 {
 			continue
 		}
-		_, _ = fmt.Fprintf(stdout, "%s:%d: %s@%s also used at %s\n", r.path, r.line, r.action, r.version, strings.Join(others, ", "))
+		// The other version can belong to another action of the repository, so
+		// name what was compared.
+		in := ""
+		if name := repository(r.action); name != r.action {
+			in = " (" + name + ")"
+		}
+		_, _ = fmt.Fprintf(stdout, "%s:%d: %s@%s also used at %s%s\n", r.path, r.line, r.action, r.version, strings.Join(others, ", "), in)
 		failed = true
 	}
 	unneeded := false
@@ -106,7 +112,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if failed {
-		_, _ = fmt.Fprintln(stderr, "Pin each action to one version across the repository, or put `# consistent-action-refs: allow` on a uses: line that has to differ.")
+		_, _ = fmt.Fprintln(stderr, "Pin all the actions of one repository to one version, or put `# consistent-action-refs: allow` on a uses: line that has to differ.")
 	}
 	if unneeded {
 		_, _ = fmt.Fprintln(stderr, allow.Hint)
@@ -123,13 +129,21 @@ type scan struct {
 	markers *allow.Markers
 }
 
-// otherVersions returns, sorted, the versions other than r's that refs use r's
-// action at. Action names are compared without regard to case, as GitHub
-// does; versions are git refs, which are case-sensitive.
+// repository returns the owner/repo an action or reusable workflow lives in:
+// owner/repo/path and owner/repo/.github/workflows/file.yml are both in
+// owner/repo. One tag releases everything in it.
+func repository(action string) string {
+	parts := strings.SplitN(action, "/", 3)
+	return strings.Join(parts[:min(len(parts), 2)], "/")
+}
+
+// otherVersions returns, sorted, the versions other than r's that refs use
+// anything in r's repository at. Names are compared without regard to case, as
+// GitHub does; versions are git refs, which are case-sensitive.
 func otherVersions(refs []ref, r ref) []string {
 	var others []string
 	for _, o := range refs {
-		if strings.EqualFold(o.action, r.action) && o.version != r.version && !slices.Contains(others, o.version) {
+		if strings.EqualFold(repository(o.action), repository(r.action)) && o.version != r.version && !slices.Contains(others, o.version) {
 			others = append(others, o.version)
 		}
 	}

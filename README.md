@@ -17,11 +17,12 @@ pre-commit or [prek](https://prek.j178.dev) alike.
   - [GitHub Actions](#github-actions)
     - [Warnings](#warnings)
     - [Allow markers](#allow-markers): a marker that exempts nothing fails the hook
+    - [Failure examples](#failure-examples): what each hook prints when it fails
     - [`no-latest-runners`](#no-latest-runners): pin runner labels instead of `*-latest`
     - [`require-timeouts`](#require-timeouts): require `timeout-minutes` on jobs (and steps)
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
     - [`workflow-defaults`](#workflow-defaults): opt-in defaults for pull request workflows (permissions, concurrency, trigger types)
-    - [`consistent-action-refs`](#consistent-action-refs): one version per action across the repository
+    - [`consistent-action-refs`](#consistent-action-refs): one version per action repository
     - [`allowed-runners`](#allowed-runners): allow only the runner labels you list
     - [`require-gate-job`](#require-gate-job): the gate job needs every other job and runs when one fails
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
@@ -126,6 +127,87 @@ so one for a check that isn't selected, such as a step's `require-timeouts`
 marker without `--steps`, is reported too. A marker on a line the hook doesn't
 look at is never seen, so it isn't reported either.
 
+#### Failure examples
+
+What each hook prints when it fails: a line per finding, with the file and line,
+then how to fix it.
+
+[`no-latest-runners`](#no-latest-runners):
+
+```
+.github/workflows/ci.yml:11: job "lint" runs on "ubuntu-latest"
+Pin runner labels to a version (e.g. ubuntu-24.04) instead of *-latest.
+```
+
+[`require-timeouts`](#require-timeouts):
+
+```
+.github/workflows/ci.yml:10: job "lint" has no timeout-minutes
+Set timeout-minutes so a hung run is cancelled before GitHub's 6-hour default.
+```
+
+[`require-runner-arch`](#require-runner-arch) with `--arch=arm64`:
+
+```
+.github/workflows/release.yml:10: job "release" runs on "ubuntu-24.04"
+Use an arm64 runner label (e.g. ubuntu-24.04-arm), or put `# require-runner-arch: allow` on the runs-on line of a job that has to stay on another architecture.
+```
+
+[`workflow-defaults`](#workflow-defaults) with `--empty-permissions`,
+`--concurrency` and `--pr-types=ready_for_review`. A finding about a key the
+workflow doesn't have is reported on line 1:
+
+```
+.github/workflows/ci.yml:6: top-level permissions is not {}
+.github/workflows/ci.yml:1: no top-level concurrency
+.github/workflows/ci.yml:4: pull_request types do not include ready_for_review
+Set top-level permissions: {} so each job grants its token only the scopes it needs.
+Set top-level concurrency with cancel-in-progress: true so a new push cancels the pull request's run that is still going.
+List every activity type the workflow needs under the trigger's types; without types, GitHub runs it only on opened, synchronize and reopened.
+```
+
+[`consistent-action-refs`](#consistent-action-refs). Every use is reported, and
+the repository is named when its actions were compared with each other:
+
+```
+.github/workflows/ci.yml:13: actions/checkout@v4 also used at v5
+.github/workflows/ci.yml:14: octo-org/shared/setup@v1 also used at v2 (octo-org/shared)
+.github/workflows/ci.yml:15: octo-org/shared/checks@v2 also used at v1 (octo-org/shared)
+.github/workflows/release.yml:13: actions/checkout@v5 also used at v4
+Pin all the actions of one repository to one version, or put `# consistent-action-refs: allow` on a uses: line that has to differ.
+```
+
+[`allowed-runners`](#allowed-runners) with `--allow=ubuntu-24.04-arm`:
+
+```
+.github/workflows/release.yml:10: job "release" runs on "ubuntu-24.04", not an allowed label
+Allowed runners: ubuntu-24.04-arm. Use one of them, add the label to --allow, or put `# allowed-runners: allow` on the runs-on line of a job that has to run elsewhere.
+```
+
+[`require-gate-job`](#require-gate-job) with `--job=ci`:
+
+```
+.github/workflows/ci.yml:10: job "lint" is not in "ci" needs
+A job left out of the gate's needs never blocks a merge: the ruleset waits only for the gate.
+```
+
+[`gh-actions-lock-verify-local`](#gh-actions-lock-verify-local):
+
+```
+1 of 2 workflows failed: 1 not-pinned
+Run without --verify-local to resolve and pin missing actions.
+```
+
+[`gh-actions-lock-verify`](#gh-actions-lock-verify):
+
+```
+1 of 2 workflows failed
+✗ Pinned commit not in upstream history actions/create-github-app-token@v3.3.0
+  locked commit 64ab729a6294 is not in actions/create-github-app-token's history: it was force-pushed away, or the lockfile was edited; v3.3.0 currently points at 64ab729a6294
+  ! verify it, then run `gh actions-lock --accept-moved`
+  ↳ .github/workflows/ruleset-drift.yml
+```
+
 #### `no-latest-runners`
 
 Fails when a workflow job runs on a floating runner label such as
@@ -141,12 +223,6 @@ list of labels, or a `group`/`labels` object.
 
 Labels set through an expression (`runs-on: ${{ matrix.os }}`) can't be resolved,
 so they get a [warning](#warnings).
-
-Failure output
-
-```
-.github/workflows/ci.yml:12: job "build" runs on "ubuntu-latest"
-```
 
 ##### Exclusions
 
@@ -186,12 +262,6 @@ Timeouts set through an expression (`timeout-minutes: ${{ inputs.timeout }}`)
 can't be resolved, so they get a [warning](#warnings). They count as set, and
 they are skipped when step and job timeouts are compared. If one resolves to an
 empty or oversized value at run time, the hook can't catch it.
-
-Failure output
-
-```
-.github/workflows/ci.yml:12: job "build" has no timeout-minutes
-```
 
 ##### Steps
 
@@ -269,12 +339,6 @@ those labels, or with the `self-hosted` label, passes with a
 Labels set through an expression (`runs-on: ${{ matrix.os }}`) can't be resolved,
 so they get a warning too, even with `--custom-label-matcher` set.
 
-Failure output
-
-```
-.github/workflows/ci.yml:12: job "build" runs on "ubuntu-24.04"
-```
-
 ##### Custom runners
 
 If you have larger or self-hosted runners with your own labels, tell the hook
@@ -344,47 +408,6 @@ no `types` is checked against GitHub's default.
 A `cancel-in-progress` set through an expression
 (`cancel-in-progress: ${{ github.event_name == 'pull_request' }}`) can't be
 resolved, so it gets a [warning](#warnings).
-#### `consistent-action-refs`
-
-Fails when one action is used at more than one version across the repository,
-such as `actions/checkout@v4` in one workflow and `actions/checkout@v5` in
-another. Workflows drift that way when an action is bumped in one file and not
-the rest, so two pipelines quietly run different code for the same step.
-
-```yaml
-    hooks:
-      - id: consistent-action-refs
-```
-
-It reads every `uses:` in the repository's workflows (`.github/workflows/`) and
-composite actions (`.github/actions/**/action.yml`), on every commit, whatever
-the commit changed. A bump in one workflow is then compared with the workflows
-the commit doesn't touch, which is how drift usually starts:
-
-- `jobs.<id>.steps[*].uses`
-- `jobs.<id>.uses` (reusable workflow calls)
-- `runs.steps[*].uses` in an `action.yml`
-
-The action is everything before `@`, compared without regard to case, as GitHub
-does; the version is everything after it (a tag, branch or commit SHA),
-compared exactly. These are skipped, since they have no version to compare:
-local actions and workflows (`./...`), Docker images (`docker://...`), actions in
-the same repository (`$/...`), and a `uses:` with no `@`.
-
-A `uses:` set through an expression can't be resolved (GitHub doesn't resolve
-one there either), so it gets a [warning](#warnings).
-
-Failure output
-
-```
-.github/workflows/ci.yml:1: top-level permissions is not {}
-.github/workflows/ci.yml:8: top-level concurrency does not set cancel-in-progress: true
-.github/workflows/ci.yml:4: pull_request types do not include ready_for_review
-.github/workflows/lint.yml:1: no top-level concurrency
-.github/workflows/lint.yml:3: pull_request has no types, so GitHub's default (opened, synchronize, reopened) does not include ready_for_review
-```
-
-A finding about a key the workflow doesn't have is reported on line 1.
 
 ##### Exclusions
 
@@ -410,18 +433,43 @@ A finding about a key the workflow doesn't have is reported on line 1.
 - Whole files by name: add `exclude:` to the hook in your
   `.pre-commit-config.yaml`.
 
-.github/workflows/ci.yml:14: actions/checkout@v4 also used at v5
-.github/workflows/release.yml:9: actions/checkout@v5 also used at v4
+#### `consistent-action-refs`
+
+Fails when the actions of one repository are used at more than one version,
+such as `actions/checkout@v4` in one workflow and `actions/checkout@v5` in
+another, or `octo-org/shared/setup@v1` beside `octo-org/shared/checks@v2`.
+Workflows drift that way when an action is bumped in one file and not the rest,
+so two pipelines quietly run different code for the same step.
+
+```yaml
+    hooks:
+      - id: consistent-action-refs
 ```
 
-Every use of a drifted action is reported, with the other versions in use.
+It reads every `uses:` in the repository's workflows (`.github/workflows/`) and
+composite actions (`.github/actions/**/action.yml`), on every commit, whatever
+the commit changed. A bump in one workflow is then compared with the workflows
+the commit doesn't touch, which is how drift usually starts:
+
+- `jobs.<id>.steps[*].uses`
+- `jobs.<id>.uses` (reusable workflow calls)
+- `runs.steps[*].uses` in an `action.yml`
+
+Uses are compared by `owner/repo`, without regard to case, as GitHub does: one
+tag releases every action and reusable workflow in a repository. The version is
+everything after `@` (a tag, branch or commit SHA), compared exactly. These are skipped, since they have no version to compare:
+local actions and workflows (`./...`), Docker images (`docker://...`), actions in
+the same repository (`$/...`), and a `uses:` with no `@`.
+
+A `uses:` set through an expression can't be resolved (GitHub doesn't resolve
+one there either), so it gets a [warning](#warnings).
 
 ##### Exclusions
 
 - One use: put `# consistent-action-refs: allow` on its `uses:` line. It is
   left out of the comparison entirely, so it neither fails nor makes other
   uses fail. The marker is needed while its version differs from another use
-  of the action, marked or not.
+  of the same repository, marked or not.
 
   ```yaml
   - uses: actions/checkout@v3 # consistent-action-refs: allow
@@ -469,6 +517,7 @@ they are skipped; the called workflow's own jobs are checked where it lives.
 Labels and group names set through an expression
 (`runs-on: ${{ matrix.os }}`) can't be resolved, so they get a
 [warning](#warnings).
+
 #### `require-gate-job`
 
 Fails when a pull request workflow's gate job doesn't need every other job. A
@@ -543,13 +592,6 @@ too). It only checks that every action
 has an entry, not that the entries are genuine; [`gh-actions-lock-verify`](#gh-actions-lock-verify)
 does that.
 
-Failure output
-
-```
-1 of 2 workflows failed: 1 not-pinned
-Run without --verify-local to resolve and pin missing actions.
-```
-
 ##### `gh-actions-lock-verify`
 
 Fails when an entry in `.github/workflows/actions.lock` doesn't match GitHub:
@@ -570,16 +612,6 @@ runs on commit. Run it in CI:
 Naming the hook id makes that command fail when a repo hasn't configured the
 hook, so CI can't skip the check silently. Locally:
 `GH_TOKEN=$(gh auth token) prek run --hook-stage manual gh-actions-lock-verify --all-files`.
-
-Failure output
-
-```
-1 of 2 workflows failed
-✗ Pinned commit not in upstream history actions/create-github-app-token@v3.3.0
-  locked commit 64ab729a6294 is not in actions/create-github-app-token's history: it was force-pushed away, or the lockfile was edited; v3.3.0 currently points at 64ab729a6294
-  ! verify it, then run `gh actions-lock --accept-moved`
-  ↳ .github/workflows/ruleset-drift.yml
-```
 
 ##### Choosing when they run
 

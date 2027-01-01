@@ -1,6 +1,6 @@
-// Command consistent-action-refs fails when a repository uses one action at
-// more than one version, such as actions/checkout@v4 in one workflow and
-// actions/checkout@v5 in another. Workflows drift that way when an action is
+// Command consistent-action-refs fails when a repository uses the actions of
+// one owner/repo at more than one version, such as actions/checkout@v4 in one
+// workflow and actions/checkout@v5 in another. Workflows drift that way when an action is
 // bumped in one file and not the rest.
 //
 // It reads every `uses:` in the repository's workflows (.github/workflows) and
