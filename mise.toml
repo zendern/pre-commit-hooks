@@ -12,21 +12,21 @@ go = "1.27.2"
 # prek runs the git hooks and installs each remote hook's own tool at the
 # version its rev pins. The aqua backend checks the release against the
 # checksum in the aqua registry, so no hand-fetched .sha256 is needed.
-prek = "0.5.10"
-"aqua:golangci/golangci-lint" = "2.14.0"
+prek = "0.6.2"
+"aqua:golangci/golangci-lint" = "2.16.0"
 # gh runs `mise run lock` (gh actions-lock) and supplies the token for the checks action.
-gh = "2.106.0"
+gh = "2.108.0"
 # jq reads the gremlins report in scripts/gremlins.sh.
 "aqua:jqlang/jq" = "1.8.2"
 # The Go tools below are built by `go install` with the go tool above
 # (GOTOOLCHAIN=local, see [env]), so they run on the go.mod toolchain.
 "go:golang.org/x/vuln/cmd/govulncheck" = "v1.9.0"
 "go:github.com/google/go-licenses/v2" = "v2.0.1"
-"go:github.com/vladopajic/go-test-coverage/v2" = "v2.20.0"
-"go:github.com/go-gremlins/gremlins/cmd/gremlins" = "v0.6.0"
+"go:github.com/vladopajic/go-test-coverage/v2" = "v2.23.1"
+"go:github.com/go-gremlins/gremlins/cmd/gremlins" = "v0.10.2"
 # svu picks the next release version from the Conventional Commits since the
 # last tag (next-version below).
-"go:github.com/caarlos0/svu/v3" = "v3.4.1"
+"go:github.com/caarlos0/svu/v3" = "v3.4.4"
 # gotestsum lists every test that ran (test, cover), not one line per package.
 "go:gotest.tools/gotestsum" = "v1.13.0"
 
