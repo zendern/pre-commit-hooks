@@ -15,7 +15,7 @@ import (
 
 const allowHint = "Remove each allow marker that is not needed: the line passes without it, and a marker left in place would hide a later problem there.\n"
 
-const hint = "Pin each action to one version across the repository, or put `# consistent-action-refs: allow` on a uses: line that has to differ.\n"
+const hint = "Pin all the actions of one repository to one version, or put `# consistent-action-refs: allow` on a uses: line that has to differ.\n"
 
 func paths(files ...string) []string {
 	all := make([]string, 0, len(files))
@@ -130,8 +130,31 @@ func TestRunReusableWorkflows(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("code %d, want 1", code)
 	}
-	want := path + ":3: octo-org/shared/.github/workflows/ci.yml@v1 also used at v2\n" +
-		path + ":5: octo-org/shared/.github/workflows/ci.yml@v2 also used at v1\n"
+	want := path + ":3: octo-org/shared/.github/workflows/ci.yml@v1 also used at v2 (octo-org/shared)\n" +
+		path + ":5: octo-org/shared/.github/workflows/ci.yml@v2 also used at v1 (octo-org/shared)\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	if stderr.String() != hint {
+		t.Errorf("stderr %q, want %q", stderr.String(), hint)
+	}
+}
+
+// A repository's actions and reusable workflows are released together under one
+// tag, so they are compared with each other. A repository whose name only
+// starts the same is another one.
+func TestRunSameRepository(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := filepath.Join("testdata", "same-repo.yml")
+
+	code := run([]string{path}, &stdout, &stderr)
+
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	want := path + ":5: octo-org/shared/setup@v1 also used at v2 (octo-org/shared)\n" +
+		path + ":6: Octo-Org/Shared/checks@v2 also used at v1 (Octo-Org/Shared)\n" +
+		path + ":9: octo-org/shared/.github/workflows/ci.yml@v1 also used at v2 (octo-org/shared)\n"
 	if stdout.String() != want {
 		t.Errorf("stdout %q, want %q", stdout.String(), want)
 	}
@@ -187,8 +210,8 @@ func TestRunExpressionAndDrift(t *testing.T) {
 	}
 	want := args[0] + `:5: warning: uses "actions/checkout@${{ inputs.ref }}", an expression this hook can't check` + "\n" +
 		args[0] + `:8: warning: uses "${{ inputs.workflow }}", an expression this hook can't check` + "\n" +
-		args[1] + ":3: octo-org/shared/.github/workflows/ci.yml@v1 also used at v2\n" +
-		args[1] + ":5: octo-org/shared/.github/workflows/ci.yml@v2 also used at v1\n"
+		args[1] + ":3: octo-org/shared/.github/workflows/ci.yml@v1 also used at v2 (octo-org/shared)\n" +
+		args[1] + ":5: octo-org/shared/.github/workflows/ci.yml@v2 also used at v1 (octo-org/shared)\n"
 	if stdout.String() != want {
 		t.Errorf("stdout %q, want %q", stdout.String(), want)
 	}

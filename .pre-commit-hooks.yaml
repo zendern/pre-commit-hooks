@@ -27,8 +27,8 @@
   verbose: true # a passing hook's warnings are hidden otherwise
   files: ^\.github/workflows/.*\.ya?ml$
 - id: consistent-action-refs
-  name: one version per action
-  description: Fail when a GitHub Actions action or reusable workflow is used at more than one version across the repository's workflows and composite actions.
+  name: one version per action repository
+  description: Fail when the actions and reusable workflows of one GitHub repository (owner/repo) are used at more than one version across the workflows and composite actions.
   entry: consistent-action-refs
   language: golang
   verbose: true # a passing hook's warnings are hidden otherwise

@@ -1,0 +1,9 @@
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: octo-org/shared/setup@v1
+      - uses: Octo-Org/Shared/checks@v2
+      - uses: octo-org/shared-other/setup@v3
+  b:
+    uses: octo-org/shared/.github/workflows/ci.yml@v1

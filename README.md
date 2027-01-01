@@ -21,7 +21,7 @@ pre-commit or [prek](https://prek.j178.dev) alike.
     - [`require-timeouts`](#require-timeouts): require `timeout-minutes` on jobs (and steps)
     - [`require-runner-arch`](#require-runner-arch): require one CPU architecture for runners
     - [`workflow-defaults`](#workflow-defaults): opt-in defaults for pull request workflows (permissions, concurrency, trigger types)
-    - [`consistent-action-refs`](#consistent-action-refs): one version per action across the repository
+    - [`consistent-action-refs`](#consistent-action-refs): one version per action repository
     - [`allowed-runners`](#allowed-runners): allow only the runner labels you list
     - [`require-gate-job`](#require-gate-job): the gate job needs every other job and runs when one fails
     - [Workflow lockfile (`gh-actions-lock`)](#workflow-lockfile-gh-actions-lock): hooks that run GitHub's `gh-actions-lock` CLI
@@ -344,35 +344,6 @@ no `types` is checked against GitHub's default.
 A `cancel-in-progress` set through an expression
 (`cancel-in-progress: ${{ github.event_name == 'pull_request' }}`) can't be
 resolved, so it gets a [warning](#warnings).
-#### `consistent-action-refs`
-
-Fails when one action is used at more than one version across the repository,
-such as `actions/checkout@v4` in one workflow and `actions/checkout@v5` in
-another. Workflows drift that way when an action is bumped in one file and not
-the rest, so two pipelines quietly run different code for the same step.
-
-```yaml
-    hooks:
-      - id: consistent-action-refs
-```
-
-It reads every `uses:` in the repository's workflows (`.github/workflows/`) and
-composite actions (`.github/actions/**/action.yml`), on every commit, whatever
-the commit changed. A bump in one workflow is then compared with the workflows
-the commit doesn't touch, which is how drift usually starts:
-
-- `jobs.<id>.steps[*].uses`
-- `jobs.<id>.uses` (reusable workflow calls)
-- `runs.steps[*].uses` in an `action.yml`
-
-The action is everything before `@`, compared without regard to case, as GitHub
-does; the version is everything after it (a tag, branch or commit SHA),
-compared exactly. These are skipped, since they have no version to compare:
-local actions and workflows (`./...`), Docker images (`docker://...`), actions in
-the same repository (`$/...`), and a `uses:` with no `@`.
-
-A `uses:` set through an expression can't be resolved (GitHub doesn't resolve
-one there either), so it gets a [warning](#warnings).
 
 Failure output
 
@@ -410,18 +381,71 @@ A finding about a key the workflow doesn't have is reported on line 1.
 - Whole files by name: add `exclude:` to the hook in your
   `.pre-commit-config.yaml`.
 
-.github/workflows/ci.yml:14: actions/checkout@v4 also used at v5
-.github/workflows/release.yml:9: actions/checkout@v5 also used at v4
+#### `consistent-action-refs`
+
+Fails when the actions of one repository are used at more than one version,
+such as `actions/checkout@v4` in one workflow and `actions/checkout@v5` in
+another, or `octo-org/shared/setup@v1` beside `octo-org/shared/checks@v2`.
+Workflows drift that way when an action is bumped in one file and not the rest,
+so two pipelines quietly run different code for the same step.
+
+```yaml
+    hooks:
+      - id: consistent-action-refs
 ```
 
-Every use of a drifted action is reported, with the other versions in use.
+It reads every `uses:` in the repository's workflows (`.github/workflows/`) and
+composite actions (`.github/actions/**/action.yml`), on every commit, whatever
+the commit changed. A bump in one workflow is then compared with the workflows
+the commit doesn't touch, which is how drift usually starts:
+
+- `jobs.<id>.steps[*].uses`
+- `jobs.<id>.uses` (reusable workflow calls)
+- `runs.steps[*].uses` in an `action.yml`
+
+Uses are compared by `owner/repo`, without regard to case, as GitHub does: one
+tag releases every action and reusable workflow in a repository. The version is
+everything after `@` (a tag, branch or commit SHA), compared exactly. These are skipped, since they have no version to compare:
+local actions and workflows (`./...`), Docker images (`docker://...`), actions in
+the same repository (`$/...`), and a `uses:` with no `@`.
+
+A `uses:` set through an expression can't be resolved (GitHub doesn't resolve
+one there either), so it gets a [warning](#warnings).
+
+Failure output
+
+Every use of a drifted repository is reported, with the other versions in use.
+
+One action at two versions, in two workflows:
+
+```
+.github/workflows/ci.yml:14: actions/checkout@v4 also used at v5
+.github/workflows/release.yml:9: actions/checkout@v5 also used at v4
+Pin all the actions of one repository to one version, or put `# consistent-action-refs: allow` on a uses: line that has to differ.
+```
+
+Two actions from one repository at different versions. The repository that was
+compared is in parentheses:
+
+```
+.github/workflows/ci.yml:20: octo-org/shared/setup@v1 also used at v2 (octo-org/shared)
+.github/workflows/ci.yml:21: octo-org/shared/checks@v2 also used at v1 (octo-org/shared)
+Pin all the actions of one repository to one version, or put `# consistent-action-refs: allow` on a uses: line that has to differ.
+```
+
+An allow marker on a use whose version matches all the others:
+
+```
+.github/workflows/ci.yml:14: "# consistent-action-refs: allow" is not needed
+Remove each allow marker that is not needed: the line passes without it, and a marker left in place would hide a later problem there.
+```
 
 ##### Exclusions
 
 - One use: put `# consistent-action-refs: allow` on its `uses:` line. It is
   left out of the comparison entirely, so it neither fails nor makes other
   uses fail. The marker is needed while its version differs from another use
-  of the action, marked or not.
+  of the same repository, marked or not.
 
   ```yaml
   - uses: actions/checkout@v3 # consistent-action-refs: allow
