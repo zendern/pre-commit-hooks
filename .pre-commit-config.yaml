@@ -3,6 +3,7 @@
 # pre-commit stage with `prek run --all-files`; the pre-push go-test hook runs
 # in CI as its own go-test job instead. Remote hooks are frozen to a commit
 # SHA with the tag in a comment (`prek autoupdate --freeze`).
+minimum_prek_version: "0.6.0"
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
 default_stages: [pre-commit]
 
